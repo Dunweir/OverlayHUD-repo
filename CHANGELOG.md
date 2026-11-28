@@ -1,5 +1,15 @@
 # Changelog
 
+## 26.12.0
+
+- OverlayHUD now ships as an in-game Unity HUD only. Game style uses inventory slots, Taxman emoji and animated labels. Item destruction notifications stack in both styles.
+- F11 toggles HUD visibility. Rebind it under Controls. Language, style, game UI effects, pause-menu visibility and legacy icons are grouped under Appearance.
+- New configs use Game style, hide the HUD in the pause menu and show destroyed-item alerts. REPOConfig can edit the toggle key and existing key combinations.
+- Fixed missing destroyed-item alerts on multiplayer clients when the host removes the valuable directly through Photon.
+- Existing settings migrate to the new sections. AlwaysShowMonsters replaces RevealMonstersOnEncounter with the opposite value to preserve encounter preferences.
+- Audited all 31 enemy prefabs. Nearby monsters with missing, disabled or short-range sensors can be encountered from behind. Hidden can be recognized by visible footprints and breath. Visibility checks respect walls and local camera bounds and share a one-monster-per-frame budget.
+- Fixed teammate proximity counting as a personal encounter with blind enemies. Clients can also use targeted sight confirmations from compatible hosts.
+
 ## 26.11.7
 
 - Added a personal detection bar beneath monster HP. Blue shows progress toward detection. Red pulses while the monster sees you or continues tracking you during a chase. Both host and client need the update for multiplayer detection.

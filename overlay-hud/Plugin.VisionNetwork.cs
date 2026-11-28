@@ -32,7 +32,10 @@ namespace OverlayHUD
             if (packet.Length == 6 && (percent != 100 || !Equals(packet[5], true))) return;
             if (packet.Length == 5 && percent == 100) percent = 99;
             Component parent = PhotonView.Find(id)?.GetComponent("EnemyParent");
-            if (parent != null) SetVisionProgress(parent, percent);
+            if (parent == null) return;
+            if (percent == 100 && LocalEncounterPlayer() != null && EncounterFields.Spawned?.GetValue(parent) is true)
+                RecordPersonalDetection(parent, ResolveEnemyInstanceId(parent));
+            SetVisionProgress(parent, percent);
         }
     }
 }

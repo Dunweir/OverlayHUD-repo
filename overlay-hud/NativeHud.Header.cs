@@ -62,7 +62,7 @@ namespace OverlayHUD
             headerLevelCaption = CreateHeaderText(headerLevel.Root, 28, "LEVEL", amber);
             headerLevelNumber = CreateHeaderText(headerLevel.Root, 48, "0", amber);
             headerTimer = CreateHeaderText(headerLevel.Root, 32, "00:00", HeaderColor(247, 251, 255));
-            headerSlash = CreateHeaderText(headerLevel.Root, 37, "/", HeaderColor(187, 174, 140));
+            headerSlash = CreateHeaderText(headerLevel.Root, 37, "/", Color.Lerp(GameLevelColor, Color.black, .1f));
             headerTimerSeparator = Rect("TimerSeparator", headerLevel.Root, 0, 4, 1, 46);
             var separator = headerTimerSeparator.gameObject.AddComponent<RawImage>();
             separator.color = HeaderColor(255, 178, 0, .32f);

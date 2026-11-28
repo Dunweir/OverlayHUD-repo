@@ -2,7 +2,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
@@ -64,7 +63,7 @@ const desktopSymbols = [
 ];
 
 const desktopStrings = [
-  'Electron - App', 'Electron - Connection', 'OverlayHUD_app.zip',
+  'OverlayHUD_app.zip',
   '/api/monster-localization', 'http://127.0.0.1:8787',
 ];
 
@@ -103,7 +102,8 @@ test('Full defaults to Electron and retains desktop lifecycle; Native cannot fal
   assert.match(full, /BindNativeSetting\("General", "Renderer", RendererMode\.Electron,/);
   assert.match(full, /nativeMode = false;/);
   const awake = method(variants.Full['Plugin.cs'], 'Awake');
-  assert.match(awake, /InitializeNativeHud\(\);\s*if \(!nativeMode\)\s*\{\s*StartOverlayAppIfNeeded\(\);\s*StartCoroutine\(SyncIconAppearance\(\)\);/);
+  assert.ok(awake.indexOf('InitializeNativeHud();') < awake.indexOf('StartOverlayAppIfNeeded();'));
+  assert.match(awake, /if \(!nativeMode\)\s*\{\s*StartOverlayAppIfNeeded\(\);\s*StartCoroutine\(SyncIconAppearance\(\)\);/);
   assert.match(method(variants.Full['Plugin.cs'], 'OnDestroy'), /StopOverlayAppIfNeeded\(\);/);
   const native = method(variants.Native['Plugin.Native.cs'], 'InitializeNativeHud');
   assert.match(native, /nativeMode = true;/);
@@ -154,9 +154,9 @@ test('native dispatch short-circuits every bridge route before any endpoint use'
   }
 });
 
-test('project defaults to Full and conditionally excludes desktop source and compression references', () => {
+test('project defaults to Native and conditionally excludes desktop source and compression references', () => {
   const project = read('overlay-hud/OverlayHUD.csproj');
-  assert.match(project, /<NativeOnly Condition="'\$\(NativeOnly\)' == ''">false<\/NativeOnly>/);
+  assert.match(project, /<NativeOnly Condition="'\$\(NativeOnly\)' == ''">true<\/NativeOnly>/);
   const group = project.match(/<PropertyGroup Condition="'\$\(NativeOnly\)' == 'true'">([\s\S]*?)<\/PropertyGroup>/);
   assert.ok(group, 'Missing native-only property group');
   assert.match(group[1], /<DefineConstants>\$\(DefineConstants\);NATIVE_ONLY<\/DefineConstants>/);
@@ -170,58 +170,18 @@ test('project defaults to Full and conditionally excludes desktop source and com
   for (const directory of ['bin', 'obj', 'dist']) assert.ok(excludes[1].includes(`${directory}\\**`));
 });
 
-test('packager uses explicit variants and per-run build, intermediate and staging paths', () => {
+test('release packager builds only the in-game HUD in isolated staging', () => {
   const script = read('tools/Build-Packages.ps1');
-  assert.match(script, /Name = 'Full'; NativeOnly = 'false'/);
-  assert.match(script, /Name = 'NativeOnly'; NativeOnly = 'true'/);
-  assert.match(script, /\$runId = \[Guid\]::NewGuid\(\)/);
-  assert.ok(script.includes('dist/packages/$runId'));
-  for (const fragment of ['build/$($variant.Name)', 'stage/$($variant.Name)', 'obj/$($variant.Name)/$runId/',
-    '-p:NativeOnly=$($variant.NativeOnly)', '-p:BaseIntermediateOutputPath=$intermediate',
-    '-p:MSBuildProjectExtensionsPath=$intermediate', '-p:OutputPath=$outputProperty']) {
-    assert.ok(script.includes(fragment), `Missing isolated build setting: ${fragment}`);
-  }
-  assert.match(script, /EgorSalad-OverlayHUD-\$version-Full\.zip/);
-  assert.match(script, /EgorSalad-OverlayHUD-\$version-Native\.zip/);
-  assert.match(script, /if \(\$variant.NativeOnly -eq 'false'\)\s*\{\s*Copy-Item[^\n]*OverlayHUD_app\.zip/);
-  assert.match(script, /New-FlatArchive -Stage \$stage -Destination \$stagedArchive -Names \$variant.Entries/);
+  for (const value of ['-p:NativeOnly=true', '-p:BaseIntermediateOutputPath=$intermediate', 'dist/packages/$runId',
+    'EgorSalad-OverlayHUD-$version-Native.zip', 'New-FlatArchive -Stage $stage']) assert.ok(script.includes(value), value);
+  assert.doesNotMatch(script, /-Full\.zip|OverlayHUD_app\.zip|npm/);
 });
-
-test('packager rebuilds into staging and rejects missing, stale or wrong-version desktop bundles', () => {
-  const script = read('tools/Build-Packages.ps1');
-  assert.match(script, /\[switch\]\s*\$RebuildDesktop/);
-  assert.match(script, /if \(\$RebuildDesktop -and -not \[string\]::IsNullOrWhiteSpace\(\$BundlePath\)\)\s*\{\s*throw/);
-  assert.match(script, /if \(\$RebuildDesktop\)\s*\{\s*Push-Location \(Join-Path \$repoRoot 'game-overlay'\)[\s\S]*?& npm\.cmd run package/);
-  assert.match(script, /\$BundlePath = Join-Path \$workRoot 'OverlayHUD_app\.zip'/);
-  assert.match(script, /New-FlatArchive -Stage \$desktopDirectory -Destination \$BundlePath -Names \$desktopNames/);
-  assert.ok(script.includes("$_.FullName.Substring($desktopDirectory.Length + 1).Replace('\\', '/')"));
-  assert.match(script, /if \(\$null -eq \$entry\)\s*\{\s*throw "Desktop bundle is missing/);
-  assert.match(script, /\[System\.Security\.Cryptography\.SHA256\]::Create\(\)/);
-  assert.match(script, /\$sha\.ComputeHash\(\$stream\)/);
-  assert.match(script, /Get-FileHash -LiteralPath \$SourcePath -Algorithm SHA256/);
-  assert.match(script, /if \(\$bundledHash -cne \$sourceHash\)\s*\{\s*throw "Desktop bundle contains stale/);
-  assert.match(script, /\$bundle\.GetEntry\('resources\/app\/package\.json'\)/);
-  assert.match(script, /if \(\$null -eq \$packageEntry\)\s*\{\s*throw/);
-  assert.match(script, /if \(\$desktopPackage\.version -cne \$version\)\s*\{\s*throw/);
-  assert.match(script, /foreach \(\$name in @\('server\.js', 'overlay\.html', 'overlay-state\.js', 'overlay\.css'\)\)\s*\{\s*Assert-BundleSource \$bundle "resources\/\$name" \(Join-Path \$repoRoot \$name\)/);
-  assert.match(script, /foreach \(\$name in @\('main\.js', 'preload\.js', 'game-lifetime\.js', 'overlay-config\.json'\)\)\s*\{\s*Assert-BundleSource \$bundle "resources\/app\/\$name" \(Join-Path \$repoRoot "game-overlay\/\$name"\)/);
-  assert.match(script, /\$assetsRoot = Join-Path \$repoRoot 'assets'/);
-  assert.match(script, /Get-ChildItem -LiteralPath \$assetsRoot -Recurse -File/);
-  assert.match(script, /Assert-BundleSource \$bundle "resources\/assets\/\$relative" \$asset\.FullName/);
-});
-
-const desktopSources = [
-  'server.js', 'overlay.html', 'overlay-state.js', 'overlay.css',
-  'assets/monster-localization.json', 'assets/upgrade-localization.json',
-  'game-overlay/main.js', 'game-overlay/preload.js', 'game-overlay/game-lifetime.js',
-];
-const desktopEntry = (source) => `resources/${source.replace(/^game-overlay\//, 'app/')}`;
 
 // Optional, read-only artifact smoke check (no build, extraction or assembly load):
 // OVERLAYHUD_CHECK_PACKAGES=1 node --test tests/package-variants.test.js
 // Uses Windows PowerShell (pwsh elsewhere) and versioned ZIPs in the repo root.
 // Binary marker checks catch a swapped/stale Full DLL, not arbitrary IL behavior.
-function inspectArchive(archivePath, inspectDesktop) {
+function inspectArchive(archivePath) {
   const script = String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -246,43 +206,10 @@ try {
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $hash = [BitConverter]::ToString($sha.ComputeHash($bytes)) }
     finally { $sha.Dispose() }
-    $desktop = $null
-    if ($env:OVERLAYHUD_TEST_DESKTOP -eq '1') {
-        $entry = $zip.GetEntry('OverlayHUD_app.zip')
-        if ($null -eq $entry) { throw 'Missing OverlayHUD_app.zip' }
-        $stream = $entry.Open()
-        $memory = New-Object IO.MemoryStream
-        $bundle = $null
-        try {
-            $stream.CopyTo($memory)
-            $memory.Position = 0
-            $bundle = [IO.Compression.ZipArchive]::new($memory, [IO.Compression.ZipArchiveMode]::Read)
-            $packageEntry = $bundle.GetEntry('resources/app/package.json')
-            if ($null -eq $packageEntry) { throw 'Missing desktop package.json' }
-            $reader = [IO.StreamReader]::new($packageEntry.Open())
-            try { $package = $reader.ReadToEnd() | ConvertFrom-Json }
-            finally { $reader.Dispose() }
-            $hashes = @{}
-            $names = ConvertFrom-Json -InputObject $env:OVERLAYHUD_TEST_DESKTOP_ENTRIES
-            foreach ($name in $names) {
-                $sourceEntry = $bundle.GetEntry($name)
-                if ($null -eq $sourceEntry) { throw "Missing desktop entry: $name" }
-                $sourceStream = $sourceEntry.Open()
-                $sha = [Security.Cryptography.SHA256]::Create()
-                try { $hashes[$name] = [BitConverter]::ToString($sha.ComputeHash($sourceStream)).Replace('-', '').ToLowerInvariant() }
-                finally { $sourceStream.Dispose(); $sha.Dispose() }
-            }
-            $desktop = [pscustomobject]@{ Version = $package.version; Hashes = $hashes }
-        } finally {
-            if ($null -ne $bundle) { $bundle.Dispose() }
-            $stream.Dispose(); $memory.Dispose()
-        }
-    }
     [pscustomobject]@{
         Entries = @($zip.Entries | ForEach-Object { $_.FullName })
         Empty = @($zip.Entries | Where-Object { $_.Length -eq 0 } | ForEach-Object { $_.FullName })
         Markers = $found; Hash = $hash; Magic = [Text.Encoding]::ASCII.GetString($bytes, 0, 2)
-        Desktop = $desktop
     } | ConvertTo-Json -Depth 4 -Compress
 } finally { $zip.Dispose() }
 `;
@@ -291,36 +218,21 @@ try {
   ], {
     encoding: 'utf8', timeout: 60000,
     env: { ...process.env, OVERLAYHUD_TEST_ZIP: archivePath,
-      OVERLAYHUD_TEST_DESKTOP: inspectDesktop ? '1' : '0',
-      OVERLAYHUD_TEST_DESKTOP_ENTRIES: JSON.stringify(desktopSources.map(desktopEntry)),
       OVERLAYHUD_TEST_MARKERS: JSON.stringify([...desktopSymbols, ...desktopStrings, 'NativeHud', 'DispatchNative']) },
   }).replace(/^\uFEFF/, '').trim());
 }
 
-test('optional ZIPs contain distinct DLLs, correct markers and a current desktop bundle', {
+test('release ZIP has a native-only DLL and the seven Thunderstore files', {
   skip: process.env.OVERLAYHUD_CHECK_PACKAGES !== '1' && 'Set OVERLAYHUD_CHECK_PACKAGES=1 after packaging',
 }, () => {
-  const manifest = JSON.parse(read('overlay-hud/package-flat/manifest.json'));
+  const manifest = JSON.parse(read('overlay-hud/package-native/manifest.json'));
   const release = read('overlay-hud/OverlayHUD.csproj').match(/<Version>([^<]+)<\/Version>/)[1];
-  assert.equal(release.split('-')[0], manifest.version_number);
-  const common = ['icon.png', 'manifest.json', 'OverlayHUD.dll', 'README.md', 'CHANGELOG.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];
-  const artifacts = {};
-  for (const name of ['Full', 'Native']) {
-    const archivePath = path.join(root, `EgorSalad-OverlayHUD-${release}-${name}.zip`);
-    assert.ok(fs.existsSync(archivePath), `Missing completed package: ${archivePath}`);
-    const artifact = artifacts[name] = inspectArchive(archivePath, name === 'Full');
-    assert.deepEqual(artifact.Entries.sort(), [...common, ...(name === 'Full' ? ['OverlayHUD_app.zip'] : [])].sort());
-    assert.deepEqual(artifact.Empty, [], `${name} has empty entries`);
-    assert.equal(artifact.Magic, 'MZ', `${name} DLL is not a PE image`);
-    for (const marker of ['NativeHud', 'DispatchNative']) assert.ok(artifact.Markers.includes(marker), `${name} lost ${marker}`);
-    for (const marker of [...desktopSymbols, ...desktopStrings]) {
-      assert.equal(artifact.Markers.includes(marker), name === 'Full', `${name}: unexpected marker presence for ${marker}`);
-    }
-  }
-  assert.notEqual(artifacts.Full.Hash, artifacts.Native.Hash, 'Both packages contain the same DLL');
-  assert.equal(artifacts.Full.Desktop.Version, release, 'Desktop version differs from release');
-  for (const source of desktopSources) {
-    const expected = createHash('sha256').update(fs.readFileSync(path.join(root, source))).digest('hex');
-    assert.equal(artifacts.Full.Desktop.Hashes[desktopEntry(source)], expected, `Stale desktop source: ${source}`);
-  }
+  assert.equal(release, manifest.version_number);
+  const archive = inspectArchive(path.join(root, `EgorSalad-OverlayHUD-${release}-Native.zip`));
+  const entries = ['icon.png', 'manifest.json', 'OverlayHUD.dll', 'README.md', 'CHANGELOG.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];
+  assert.deepEqual(archive.Entries.sort(), entries.sort());
+  assert.deepEqual(archive.Empty, []);
+  assert.equal(archive.Magic, 'MZ');
+  for (const marker of ['NativeHud', 'DispatchNative']) assert.ok(archive.Markers.includes(marker), marker);
+  for (const marker of [...desktopSymbols, ...desktopStrings]) assert.ok(!archive.Markers.includes(marker), marker);
 });

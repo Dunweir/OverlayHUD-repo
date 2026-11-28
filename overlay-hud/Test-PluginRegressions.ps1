@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 # Run the actual plugin methods with small runtime doubles; no Unity player required.
-$source = Get-Content (Join-Path $PSScriptRoot 'Plugin.cs') -Raw
+$source = (Get-Content (Join-Path $PSScriptRoot 'Plugin.cs') -Raw) + (Get-Content (Join-Path $PSScriptRoot 'Plugin.ValuableBox.cs') -Raw)
 function Get-PluginMethod([string] $name) {
     $match = [regex]::Match($source, '(?m)^        private [^\r\n]*\b' + $name + '\(')
     if (-not $match.Success) { throw "Method not found: $name" }
@@ -8,8 +8,9 @@ function Get-PluginMethod([string] $name) {
     if ($end -lt 0) { throw "Method end not found: $name" }
     return $source.Substring($match.Index, $end - $match.Index)
 }
-$methods = @('PhysGrabObjectBreakPostfix', 'PhysGrabObjectDestroyingPrefix', 'SyncMonsterRoster') |
+$methods = @('PhysGrabObjectBreakPostfix', 'PhysGrabObjectDestroyingPrefix', 'ValuableBoxImpactPrefix', 'ReportDestroyedItem', 'SyncMonsterRoster', 'FindKnownMonster', 'Normalize') |
     ForEach-Object { Get-PluginMethod $_ }
+$methods += [regex]::Match($source, '(?ms)^        private static readonly Dictionary<string, string> KnownMonsters = .*?^        };').Value
 $harness = @'
 using System;
 using System.Collections.Generic;
@@ -22,10 +23,20 @@ public class PluginRegressionTests
         public bool Dead, InHaul;
         public float Current = 80, Original = 100;
         public int GetInstanceID() { return Id; }
+        public Component GetComponent(string name) { return this; }
     }
     class EnemyCandidate { public Component Root; }
     class ResolvedEnemyCandidate { public EnemyCandidate Candidate; public string MonsterName; }
     static PluginRegressionTests instance;
+    class PhotonMessageInfo { public object Sender; }
+    static class PhotonNetwork { public static bool InRoom, IsMasterClient; public static readonly object MasterClient = new object(); }
+    bool gameplayActive = true;
+    readonly Toggle debugLogging = new Toggle();
+    static class Logger { public static void LogInfo(string message) {} }
+    static void ValuableBoxExplodePrefix(object source) {}
+    static readonly HashSet<int> reportedDestroyedItems = new HashSet<int>();
+    class Toggle { public bool Value; }
+    readonly Toggle alwaysShowMonsters = new Toggle();
     bool rosterPublished;
     int rosterStableScans, reports;
     string pendingRosterFingerprint = "", lastRosterFingerprint = "";
@@ -35,6 +46,8 @@ public class PluginRegressionTests
     readonly Dictionary<int, string> rosterMetadataBySourceId = new Dictionary<int, string>();
     static string GetEnemyTierJson(EnemyCandidate candidate) { return "1"; }
     static string GetMonsterMetadata(EnemyCandidate candidate) { return ""; }
+    static bool IsValuableTransferredToBox(Component valuable) { return false; }
+    static void AccountForDestroyedValuableBox(object source) {}
     static bool IsRunLevel() { return true; }
     static Component GetValuableComponent(object source) { return source as Component; }
     static float ReadValuableCurrentValue(Component value) { return value.Current; }
@@ -44,7 +57,9 @@ public class PluginRegressionTests
     static object ReadMember(object source, string name) { return ((Component)source).Dead; }
     void AddMapValue(float value, string reason) { mapValue += value; }
     void AddLostValue(float value, string reason) { lostValue += value; }
-    void ReportDestroyedItem(object source) { reports++; }
+    static string ResolveLastGrabberName(object source) { return "Player"; }
+    static string ResolveDestroyedItemName(Component source) { return "Vase"; }
+    string PostItemDestroyed(string player, string item) { reports++; return item; }
     static string EscapeJson(string value) { return value; }
     string PostMonsterRoster(string json) { return json; }
     void StartCoroutine(string json) { posts.Add(json); }
@@ -57,10 +72,19 @@ public class PluginRegressionTests
     {
         instance = new PluginRegressionTests();
         destroyedValuablesAccounted.Clear();
+        reportedDestroyedItems.Clear();
         return instance;
     }
     public static void Run()
     {
+        foreach (var pair in new Dictionary<string, string> {
+            { "Duck", "Apex Predator" }, { "Runner", "Reaper" }, { "Thin Man", "Shadow Child" },
+            { "Tumbler", "Chef" }, { "Spinny", "Gambit" }, { "Shadow", "Loom" }, { "Tricycle", "Bella" },
+            { "Bomb Thrower", "Cleanup Crew" }, { "Valuable Thrower", "Rugrat" }, { "Gnome", "Gnomes" }
+        })
+            Check(FindKnownMonster(pair.Key) == pair.Value && FindKnownMonster(pair.Value) == pair.Value,
+                "Enemy prefab and HUD name agree: " + pair.Key);
+        Check(FindKnownMonster("Shadow Beast") == null, "Custom names do not match partial aliases");
         var p = Reset();
         PhysGrabObjectBreakPostfix(new Component { InHaul = true }, 20, true);
         Check(p.lostValue == 20 && p.mapValue == 980, "Damage during extraction counts");
@@ -97,6 +121,17 @@ public class PluginRegressionTests
             "Destroy method and RPC fallback are counted once");
 
         p = Reset();
+        PhotonNetwork.InRoom = true;
+        PhotonNetwork.IsMasterClient = false;
+        ValuableBoxImpactPrefix(destroyed, new PhotonMessageInfo());
+        Check(p.reports == 0, "Client ignores unconfirmed impact");
+        ValuableBoxImpactPrefix(destroyed, new PhotonMessageInfo { Sender = PhotonNetwork.MasterClient });
+        Check(p.reports == 1, "Client receives break alert before direct Photon removal");
+        PhysGrabObjectDestroyingPrefix(destroyed);
+        Check(p.reports == 1, "Client receiving both impact and removal reports once");
+        PhotonNetwork.InRoom = false;
+
+        p = Reset();
         var empty = new List<ResolvedEnemyCandidate>();
         Check(!p.SyncMonsterRoster(empty) && p.posts.Count == 0, "Empty roster waits for stability");
         Check(p.SyncMonsterRoster(empty) && p.posts.Count == 1 && p.posts[0] == "{\"monsters\":[]}",
@@ -115,6 +150,9 @@ public class PluginRegressionTests
         Check(!p.SyncMonsterRoster(enemies) && !p.SyncMonsterRoster(enemies)
             && p.SyncMonsterRoster(enemies) && p.posts.Count == 1,
             "Nonempty roster keeps existing stabilization");
+        p = Reset();
+        p.alwaysShowMonsters.Value = true;
+        Check(p.SyncMonsterRoster(enemies) && p.posts.Count == 1, "AlwaysShowMonsters publishes the first roster immediately");
     }
     // METHODS
 }

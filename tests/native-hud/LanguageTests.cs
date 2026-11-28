@@ -71,7 +71,7 @@ internal static class LanguageTests
         // into NativeHudOptions. Neither a migration nor an auto mode should replace saved choices.
         string source = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Plugin.Native.source"));
         Check(Regex.IsMatch(source,
-            "nativeLanguage = BindNativeSetting\\(NativeGeneralSection, \"Language\", NativeHudLanguage.DefaultLanguage,\\s*\"[^\"]*\", 90, new AcceptableValueList<string>\\(\"ru\", \"en\"\\)\\);"),
+            "nativeLanguage = BindNativeSetting\\(NativeAppearanceSection, \"Language\", NativeHudLanguage.DefaultLanguage,\\s*\"[^\"]*\", 100, new AcceptableValueList<string>\\(\"ru\", \"en\"\\)\\);"),
             "Language binding must use the shared OS default and offer only ru/en");
         Check(source.Contains("return Config.Bind(section, key, defaultValue, new ConfigDescription(description, acceptableValues,"),
             "Native settings no longer delegate default/persistence handling to Config.Bind");

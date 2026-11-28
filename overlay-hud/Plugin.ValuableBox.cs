@@ -62,10 +62,17 @@ namespace OverlayHUD
         }
 
         // Pits destroy via the impact detector. Its listeners may clear or disable the box.
-        private static void ValuableBoxImpactPrefix(object __instance, PhotonMessageInfo _info)
+        private static void ValuableBoxImpactPrefix(Component __instance, PhotonMessageInfo _info)
         {
             if (PhotonNetwork.InRoom && _info.Sender != PhotonNetwork.MasterClient) return;
             ValuableBoxExplodePrefix(__instance);
+            // A host-owned root can disappear via PhotonNetwork.Destroy without a removal RPC on clients.
+            if (PhotonNetwork.InRoom && !PhotonNetwork.IsMasterClient && instance != null && instance.gameplayActive && IsRunLevel())
+            {
+                Component valuable = GetValuableComponent(__instance);
+                if (valuable != null && !IsValuableTransferredToBox(valuable))
+                    instance.ReportDestroyedItem(__instance.GetComponent("PhysGrabObject"));
+            }
         }
 
         private static void ValuableBoxExplodePrefix(object __instance)

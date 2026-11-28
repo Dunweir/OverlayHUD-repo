@@ -14,7 +14,7 @@ namespace OverlayHUD
         private readonly Action<string> logRenderingStatus;
         private int columns;
         private bool horizontal;
-        private NativeHudOptions options = new NativeHudOptions();
+        private NativeHudOptions options;
         private float layoutWidth;
         private CanvasScaler scaler;
         private float requestedScale = 1, offsetX, offsetY = 50;
@@ -30,18 +30,17 @@ namespace OverlayHUD
         private readonly Dictionary<int, Tile> tiles = new Dictionary<int, Tile>();
         private float nextRefresh;
 
-        internal NativeHud(NativeHudState state, int columns, bool horizontal, Action<string> log = null)
+        internal NativeHud(NativeHudState state, NativeHudOptions settings, Action<string> log = null)
         {
             this.state = state;
             logRenderingStatus = log;
-            this.columns = columns;
-            this.horizontal = horizontal;
-            layoutWidth = NativeHudLayout.Width(horizontal, horizontal ? stripColumns : columns);
             try
             {
                 teko = LoadFont("teko");
                 roboto = LoadFont("roboto");
                 robotoBold = LoadFont("roboto-bold");
+                Configure(settings);
+                layoutWidth = NativeHudLayout.Width(horizontal, horizontal ? stripColumns : columns);
                 root = new GameObject("OverlayHUD.Native", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
                 UnityEngine.Object.DontDestroyOnLoad(root);
                 var canvas = root.GetComponent<Canvas>();

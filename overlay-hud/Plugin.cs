@@ -1,6 +1,7 @@
 using BepInEx;
 using BepInEx.Configuration;
 using HarmonyLib;
+using Photon.Pun;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -24,7 +25,7 @@ using UnityEngine.SceneManagement;
 
 namespace OverlayHUD
 {
-    [BepInPlugin("local.overlay.overlay_hud", "OverlayHUD", "26.11.7")]
+    [BepInPlugin("local.overlay.overlay_hud", "OverlayHUD", "26.12.0")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         private static Plugin instance;
@@ -33,6 +34,7 @@ namespace OverlayHUD
         private static readonly HashSet<int> sentEnemyInstanceIds = new HashSet<int>();
         private static readonly HashSet<int> valuablesInDollarHaul = new HashSet<int>();
         private static readonly HashSet<int> destroyedValuablesAccounted = new HashSet<int>();
+        private static readonly HashSet<int> reportedDestroyedItems = new HashSet<int>();
         private static readonly object seenLock = new object();
         private static readonly object enemyLock = new object();
         private static readonly object reflectionCacheLock = new object();
@@ -58,6 +60,8 @@ namespace OverlayHUD
             { "apexpredator", "Apex Predator" },
             { "animal", "Animal" },
             { "banger", "Banger" },
+            { "bombthrower", "Cleanup Crew" },
+            { "head", "Headman" },
             { "bang", "Banger" },
             { "bella", "Bella" },
             { "beamer", "Clown" },
@@ -69,11 +73,12 @@ namespace OverlayHUD
             { "cleanupcrew", "Cleanup Crew" },
             { "clown", "Clown" },
             { "clownbeamer", "Clown" },
-            { "duck", "Rugrat" },
+            { "duck", "Apex Predator" },
             { "elsa", "Elsa" },
             { "floater", "Mentalist" },
             { "gambit", "Gambit" },
             { "gnome", "Gnomes" },
+            { "gnomes", "Gnomes" },
             { "headgrab", "Headgrab" },
             { "headgrabber", "Headgrab" },
             { "headman", "Headman" },
@@ -88,18 +93,18 @@ namespace OverlayHUD
             { "reaper", "Reaper" },
             { "robe", "Robe" },
             { "rugrat", "Rugrat" },
-            { "runner", "Gambit" },
+            { "runner", "Reaper" },
             { "shadowchild", "Shadow Child" },
-            { "shadow", "Shadow Child" },
+            { "shadow", "Loom" },
             { "spewer", "Spewer" },
             { "slowmouth", "Spewer" },
             { "slowwalker", "Trudge" },
-            { "spinny", "Bowtie" },
-            { "thinman", "Reaper" },
+            { "spinny", "Gambit" },
+            { "thinman", "Shadow Child" },
             { "tick", "Tick" },
             { "trudge", "Trudge" },
-            { "tricycle", "Birthday Boy" },
-            { "tumbler", "Apex Predator" },
+            { "tricycle", "Bella" },
+            { "tumbler", "Chef" },
             { "upscream", "Upscream" },
             { "valuablethrower", "Rugrat" }
         };
@@ -142,12 +147,6 @@ namespace OverlayHUD
             { "UpgradeDeathHeadBattery", "deathHeadBattery" }
         };
 
-        private static readonly HashSet<string> PlayerVisionLegacyFallbackMonsters = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "Tick",
-            "Upscream"
-        };
-
         private static readonly string[] CurrentHealthMemberNames =
         {
             "currentHealth",
@@ -184,8 +183,6 @@ namespace OverlayHUD
         private readonly Dictionary<int, string> lastTimerStatusBySourceId = new Dictionary<int, string>();
         private readonly Dictionary<int, float> lastTimerStatusSentAtBySourceId = new Dictionary<int, float>();
         private readonly Dictionary<int, string> lastFallbackStatusBySourceId = new Dictionary<int, string>();
-        private readonly Dictionary<int, bool> enemyHasVisionByParentId = new Dictionary<int, bool>();
-        private readonly Dictionary<int, bool> enemyHasOnScreenByParentId = new Dictionary<int, bool>();
         private readonly Dictionary<int, VisionEnemyCache> visionEnemyCacheByVisionId = new Dictionary<int, VisionEnemyCache>();
         private readonly HashSet<int> pendingEncounterIds = new HashSet<int>();
         private float nextScanAt;
@@ -207,13 +204,12 @@ namespace OverlayHUD
         private int broadEnemyDiscoveryAttempts;
         private int statusFallbackCursor;
         private bool rosterPublished;
-        private bool previousRevealMonstersOnEncounter = true;
+        private bool previousAlwaysShowMonsters;
         private bool enemyRosterDirty;
         private bool mapValueDirty;
         private bool pendingMapValueRefresh;
         private string pendingMapValueRefreshReason = "";
         private string lastMapValueFingerprint = "";
-        private int cachedLocalPlayerViewId = int.MinValue;
         private bool gameplayActive;
         private string lastGameUiFingerprint;
 
@@ -263,7 +259,7 @@ namespace OverlayHUD
 #endif
         private ConfigEntry<float> scanInterval;
         private ConfigEntry<float> statusInterval;
-        private ConfigEntry<bool> revealMonstersOnEncounter;
+        private ConfigEntry<bool> alwaysShowMonsters;
         private ConfigEntry<bool> showDetectionBar;
         private ConfigEntry<bool> hideInPauseMenu;
         private ConfigEntry<bool> teamMonsterDetection;
@@ -278,6 +274,7 @@ namespace OverlayHUD
         private Process launchedOverlayProcess;
 #endif
         private Harmony harmony;
+        private Dictionary<ConfigDefinition, string> oldHudSettings;
 
         private static void SetConfigFileName(ConfigFile config)
         {
@@ -295,7 +292,7 @@ namespace OverlayHUD
             if (useExisting) config.Reload();
         }
 
-        private static void MigrateConfigSections(ConfigFile config)
+        private void MigrateConfigSections(ConfigFile config)
         {
             // Before the first Bind, BepInEx 5 stores the loaded, serialized settings here.
             var property = typeof(ConfigFile).GetProperty("OrphanedEntries", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -307,13 +304,46 @@ namespace OverlayHUD
                 string key = entry.Key.Key;
                 if (section.Length > 3 && char.IsDigit(section[0]) && char.IsDigit(section[1]) && section[2] == ' ')
                     section = section.Substring(3);
-                if (section == "Detection" && key == "RequireLineOfSight") key = "RevealMonstersOnEncounter";
-                if (section == entry.Key.Section && key == entry.Key.Key) continue;
-
+                if (section.StartsWith("Native - ", StringComparison.Ordinal)) section = section.Substring("Native - ".Length);
+                if (section == "NativeHUD.Upgrades") section = NativeUpgradesSection;
+                if (section == entry.Key.Section) continue;
                 var destination = new ConfigDefinition(section, key);
                 if (!pending.ContainsKey(destination)) pending.Add(destination, entry.Value);
                 pending.Remove(entry.Key);
             }
+
+            // Prefer the newest explicit value, even if the old and new keys coexist.
+            MoveConfigEntry(pending, "General", "Language", "Appearance", "Language");
+            MoveConfigEntry(pending, "Effects", "UseGameUIEffects", "Appearance", "UseGameUIEffects");
+            MoveConfigEntry(pending, "Debug", "Logging", "Diagnostics", "Logging");
+            MoveConfigEntry(pending, "Detection", "RevealMonstersOnEncounter", "Detection", "AlwaysShowMonsters", true);
+            MoveConfigEntry(pending, "Detection", "RequireLineOfSight", "Detection", "AlwaysShowMonsters", true);
+#if NATIVE_ONLY
+            foreach (var entry in new List<KeyValuePair<ConfigDefinition, string>>(pending))
+            {
+                string section = entry.Key.Section;
+                if (section != "Overlay" && section != "OverlayApp" && section != "Electron - App" && section != "Electron - Connection"
+                    && !(section == "General" && entry.Key.Key == "Renderer")) continue;
+                pending.Remove(entry.Key);
+            }
+#endif
+            oldHudSettings = pending;
+        }
+
+        private static void MoveConfigEntry(Dictionary<ConfigDefinition, string> entries, string oldSection, string oldKey,
+            string section, string key, bool invert = false)
+        {
+            var old = new ConfigDefinition(oldSection, oldKey);
+            if (!entries.TryGetValue(old, out string value)) return;
+            var destination = new ConfigDefinition(section, key);
+            entries.Remove(old);
+            if (entries.ContainsKey(destination)) return;
+            if (invert)
+            {
+                if (!bool.TryParse(value, out bool oldValue)) return;
+                value = (!oldValue).ToString();
+            }
+            entries.Add(destination, value);
         }
 
         private void Awake()
@@ -335,11 +365,10 @@ namespace OverlayHUD
             foreach (string typeName in new[] { "StatsManager", "PlayerController", "MapToolController", "CurrencyUI", "SemiUI", "GameDirector", "LoadingUI", "RunManager", "LevelGenerator", "SemiFunc", "ValuableObject", "RoundDirector", "PlayerAvatar" })
                 ResolveGameType(typeName);
             KeepPluginObjectAlive();
-            hideInPauseMenu = BindNativeToggle("Appearance", "HideInPauseMenu", false, "Hide the HUD while your pause menu or one of its submenus is open.", 80);
-            revealMonstersOnEncounter = BindNativeSetting("Detection", "RevealMonstersOnEncounter", true, "Reveal monsters only after an encounter. Disable to reveal the complete level roster as soon as it is known.", 100);
-            showDetectionBar = BindNativeToggle("Detection", "ShowDetectionBar", true, "Show the personal monster sight bar in either HUD. Red means the monster sees you.", 96);
+            alwaysShowMonsters = BindNativeSetting("Detection", "AlwaysShowMonsters", false, "Show the full monster roster as soon as it is known. Disable to reveal portraits on encounter.", 100);
+            showDetectionBar = BindNativeToggle("Detection", "ShowDetectionBar", true, "Show the personal monster sight bar in the HUD. Red means the monster sees you.", 96);
             teamMonsterDetection = BindNativeSetting("Detection", "TeamMonsterDetection", true, "Share monster encounters with teammates who also have team detection enabled.", 95);
-            revealUnknownMonsters = BindNativeSetting("Detection", "RevealUnknownMonsters", false, "Reveal monsters using the four-pointed star placeholder icon as soon as they are discovered, regardless of RevealMonstersOnEncounter. Monsters with their own icons keep their usual detection rules.", 90);
+            revealUnknownMonsters = BindNativeSetting("Detection", "RevealUnknownMonsters", false, "Reveal monsters that have no bundled portrait as soon as the roster is known, even when AlwaysShowMonsters is off.", 90);
             preferPlayerVisionDetection = BindNativeSetting("Detection", "PreferPlayerVisionDetection", true, "When enabled, show monsters when the player sees them. When disabled, use enemy-vision plus player-very-close detection.", 80);
             scanInterval = BindNativeSetting("Detection", "ScanIntervalSeconds", 3f, "How often pending enemy roster sync is retried.", 70);
             statusInterval = BindNativeSetting("Detection", "StatusIntervalSeconds", 10f, "How often monster health and respawn status are synced after the roster is known. Event-driven changes remain immediate; values below 10 are raised to 10.", 60);
@@ -356,6 +385,7 @@ namespace OverlayHUD
             Logger.LogInfo("OverlayHUD is running. Logging=" + debugLogging.Value);
 
             InitializeNativeHud();
+            oldHudSettings = null;
 #if !NATIVE_ONLY
             if (!nativeMode)
             {
@@ -538,7 +568,6 @@ namespace OverlayHUD
                 MethodInfo enemyParentDisableDecrease = AccessTools.Method("EnemyParent:DisableDecrease");
                 MethodInfo enemyParentDespawnedTimerSet = AccessTools.Method("EnemyParent:DespawnedTimerSet");
                 MethodInfo enemyParentPlayerCloseLogic = AccessTools.Method("EnemyParent:PlayerCloseLogic");
-                MethodInfo enemyOnScreenLogic = AccessTools.Method("EnemyOnScreen:Logic");
                 MethodInfo levelGeneratorGenerateDone = AccessTools.Method("LevelGenerator:GenerateDone");
                 MethodInfo levelGeneratorStartRoomGeneration = AccessTools.Method("LevelGenerator:StartRoomGeneration");
                 MethodInfo runManagerChangeLevel = AccessTools.Method("RunManager:ChangeLevel");
@@ -564,7 +593,6 @@ namespace OverlayHUD
                 HarmonyMethod enemyDespawnedPostfix = new HarmonyMethod(typeof(Plugin).GetMethod(nameof(EnemyParentDespawnedPostfix), BindingFlags.NonPublic | BindingFlags.Static));
                 HarmonyMethod enemyTimerChangedPostfix = new HarmonyMethod(typeof(Plugin).GetMethod(nameof(EnemyParentTimerChangedPostfix), BindingFlags.NonPublic | BindingFlags.Static));
                 HarmonyMethod enemyPlayerCloseLogicPostfix = new HarmonyMethod(typeof(Plugin).GetMethod(nameof(EnemyParentPlayerCloseLogicPostfix), BindingFlags.NonPublic | BindingFlags.Static));
-                HarmonyMethod enemyOnScreenLogicPostfix = new HarmonyMethod(typeof(Plugin).GetMethod(nameof(EnemyOnScreenLogicPostfix), BindingFlags.NonPublic | BindingFlags.Static));
                 HarmonyMethod levelChangingPrefix = new HarmonyMethod(typeof(Plugin).GetMethod(nameof(LevelChangingPrefix), BindingFlags.NonPublic | BindingFlags.Static));
                 HarmonyMethod levelChangedPostfix = new HarmonyMethod(typeof(Plugin).GetMethod(nameof(LevelChangedPostfix), BindingFlags.NonPublic | BindingFlags.Static));
                 HarmonyMethod playerUpgradeAppliedPostfix = new HarmonyMethod(typeof(Plugin).GetMethod(nameof(PlayerUpgradeAppliedPostfix), BindingFlags.NonPublic | BindingFlags.Static));
@@ -607,13 +635,7 @@ namespace OverlayHUD
                 if (enemyParentPlayerCloseLogic != null)
                 {
                     harmony.Patch(enemyParentPlayerCloseLogic, postfix: enemyPlayerCloseLogicPostfix);
-                    Logger.LogInfo("Patched EnemyParent.PlayerCloseLogic for blind enemy very-close encounters.");
-                }
-
-                if (enemyOnScreenLogic != null)
-                {
-                    harmony.Patch(enemyOnScreenLogic, postfix: enemyOnScreenLogicPostfix);
-                    Logger.LogInfo("Patched EnemyOnScreen.Logic for player-visible enemy encounters.");
+                    Logger.LogInfo("Patched EnemyParent.PlayerCloseLogic for proximity wave updates.");
                 }
 
                 if (levelGeneratorGenerateDone != null)
@@ -782,9 +804,11 @@ namespace OverlayHUD
 
         private void Update()
         {
+            if (nativeMode && toggleOverlayShortcut.IsDown()) nativeEnabled.Value = !nativeEnabled.Value;
             TickNativeHud();
             TickRespawnNetwork();
             if (!gameplayActive) return;
+            TickLocalEncounters();
             ExpireVisionProgress();
             TickScan();
         }
@@ -893,13 +917,7 @@ namespace OverlayHUD
         private static void EnemyParentPlayerCloseLogicPostfix(object __instance, ref IEnumerator __result)
         {
             if (__result == null || !(__instance is Component enemyParent)) return;
-            __result = WatchBlindEnemyPlayerClose(__result, enemyParent);
-        }
-
-        private static void EnemyOnScreenLogicPostfix(object __instance, ref IEnumerator __result)
-        {
-            if (__result == null || !(__instance is Component enemyOnScreen)) return;
-            __result = WatchEnemyOnScreen(__result, enemyOnScreen);
+            __result = WatchEnemyProximity(__result, enemyParent);
         }
 
         private static void ExtractionCompletedPostfix()
@@ -940,9 +958,11 @@ namespace OverlayHUD
             RecordLastGrabber(__instance, ReadMember(player, "playerAvatar"));
         }
 
-        private static void PhysGrabObjectGrabPlayerAddRpcPostfix(object __instance, int photonViewID)
+        private static void PhysGrabObjectGrabPlayerAddRpcPostfix(object __instance, int photonViewID, PhotonMessageInfo _info)
         {
-            RecordLastGrabber(__instance, InvokePlayerAvatarGetFromPhotonID(photonViewID));
+            if (PhotonNetwork.InRoom && _info.Sender != PhotonNetwork.MasterClient) return;
+            var grabber = PhotonView.Find(photonViewID)?.GetComponent("PhysGrabber");
+            if (grabber != null) RecordLastGrabber(__instance, ReadMember(grabber, "playerAvatar"));
         }
 
         private static void RecordLastGrabber(object physGrabObjectInstance, object playerAvatar)
@@ -955,9 +975,9 @@ namespace OverlayHUD
             lastGrabberNameByPhysGrabObject.Add(physGrabObjectInstance, playerName);
         }
 
-        private static void EnemyVisionTriggerPostfix(object __instance, int playerID, object player, bool culled, bool playerNear)
+        private static void EnemyVisionTriggerPostfix(object __instance, Component player)
         {
-            instance?.HandleEnemyVisionTrigger(__instance, playerID);
+            instance?.HandleEnemyVisionTrigger(__instance, player);
         }
 
         private static void EnemyHealthChangedPostfix(object __instance)
@@ -983,12 +1003,12 @@ namespace OverlayHUD
         private void TickScanCore()
         {
             if (!gameplayActive) return;
-            if (previousRevealMonstersOnEncounter && !revealMonstersOnEncounter.Value)
+            if (!previousAlwaysShowMonsters && alwaysShowMonsters.Value)
             {
                 enemyRosterDirty = true;
                 nextScanAt = 0f;
             }
-            previousRevealMonstersOnEncounter = revealMonstersOnEncounter.Value;
+            previousAlwaysShowMonsters = alwaysShowMonsters.Value;
             float now = Time.realtimeSinceStartup;
             if (mapValueDirty && now >= nextMapValueSyncAt)
             {
@@ -1150,11 +1170,13 @@ namespace OverlayHUD
                 Logger.LogInfo("Activating gameplay overlay from " + reason + " (" + details + ").");
             }
             ResetSeenMonsters("new level generated");
+            foreach (var parent in FindSpawnedEnemiesFromDirector()) RegisterEnemyParent(parent);
             mapValue = 0f;
             mapValueInitial = 0f;
             lostValue = 0f;
             valuablesInDollarHaul.Clear();
             destroyedValuablesAccounted.Clear();
+            reportedDestroyedItems.Clear();
             valuablesTransferredToBox.Clear();
             extractedValuableBoxes.Clear();
             destroyedValuableBoxes.Clear();
@@ -1192,6 +1214,7 @@ namespace OverlayHUD
             lostValue = 0f;
             valuablesInDollarHaul.Clear();
             destroyedValuablesAccounted.Clear();
+            reportedDestroyedItems.Clear();
             valuablesTransferredToBox.Clear();
             extractedValuableBoxes.Clear();
             destroyedValuableBoxes.Clear();
@@ -1260,6 +1283,7 @@ namespace OverlayHUD
                 return;
             }
 
+            if (!reportedDestroyedItems.Add(physGrabObjectComponent.GetInstanceID())) return;
             string itemName = ResolveDestroyedItemName(physGrabObjectComponent);
             if (debugLogging.Value) Logger.LogInfo("Destroyed-item report: " + playerName + " destroyed " + itemName + ".");
             StartCoroutine(PostItemDestroyed(playerName, itemName));
@@ -1347,11 +1371,11 @@ namespace OverlayHUD
             lastTimerStatusBySourceId.Clear();
             lastTimerStatusSentAtBySourceId.Clear();
             lastFallbackStatusBySourceId.Clear();
-            enemyHasVisionByParentId.Clear();
-            enemyHasOnScreenByParentId.Clear();
             visionEnemyCacheByVisionId.Clear();
+            encounterTargets.Clear();
+            encounterCursor = 0;
+            nextEncounterCheck = 0;
             pendingEncounterIds.Clear();
-            cachedLocalPlayerViewId = int.MinValue;
             lastRosterFingerprint = "";
             lastStatusFingerprint = "";
             pendingRosterFingerprint = "";
@@ -1360,7 +1384,7 @@ namespace OverlayHUD
             statusFallbackCursor = 0;
             rosterPublished = false;
             enemyRosterDirty = true;
-            scanPausedUntil = Time.realtimeSinceStartup + (revealMonstersOnEncounter.Value ? 2f : 0f);
+            scanPausedUntil = Time.realtimeSinceStartup + (alwaysShowMonsters.Value ? 0f : 2f);
             nextScanAt = scanPausedUntil;
             nextStatusSyncAt = scanPausedUntil;
             nextUpgradeSyncAt = scanPausedUntil;
@@ -1426,7 +1450,7 @@ namespace OverlayHUD
             // Roster construction is already a sizeable main-thread job. Spread the
             // remaining initial snapshots so level activation never performs them all
             // in the frame in which the HUD first becomes visible.
-            if (revealMonstersOnEncounter.Value) yield return null;
+            if (!alwaysShowMonsters.Value) yield return null;
             if (!gameplayActive || !rosterPublished) yield break;
             RevealAllKnownEnemies(enemies);
 
@@ -1457,7 +1481,7 @@ namespace OverlayHUD
             {
                 ResolvedEnemyCandidate resolvedEnemy = enemies[index];
                 EnemyCandidate candidate = resolvedEnemy.Candidate;
-                if (revealMonstersOnEncounter.Value && !ShouldRevealUnknownMonster(candidate)) continue;
+                if (!alwaysShowMonsters.Value && !ShouldRevealUnknownMonster(candidate)) continue;
                 RevealKnownEnemy(candidate, resolvedEnemy.MonsterName);
             }
         }
@@ -1496,7 +1520,7 @@ namespace OverlayHUD
 
             string nextFingerprint = fingerprint.ToString();
             bool firstPublication = !rosterPublished;
-            if (firstPublication && revealMonstersOnEncounter.Value)
+            if (firstPublication && !alwaysShowMonsters.Value)
             {
                 if (nextFingerprint != pendingRosterFingerprint)
                 {
@@ -1789,7 +1813,7 @@ namespace OverlayHUD
             };
 
             if (!TryGetEnemyRespawnStatus(candidate, out bool alive, out float remaining)) return;
-            if (!revealMonstersOnEncounter.Value && !IsEnemySent(instanceId))
+            if (alwaysShowMonsters.Value && !IsEnemySent(instanceId))
             {
                 RegisterEnemyParent(enemyParent);
                 string name = ResolveMonsterName(enemyParent);
@@ -2484,12 +2508,12 @@ namespace OverlayHUD
 
             foreach (Component component in GetKnownEnemyParentsSnapshot())
             {
-                AddEnemyCandidate(result, seenRoots, component, includeInactive: !revealMonstersOnEncounter.Value);
+                AddEnemyCandidate(result, seenRoots, component, includeInactive: alwaysShowMonsters.Value);
             }
 
             foreach (Component component in FindSpawnedEnemiesFromDirector())
             {
-                AddEnemyCandidate(result, seenRoots, component, includeInactive: !revealMonstersOnEncounter.Value);
+                AddEnemyCandidate(result, seenRoots, component, includeInactive: alwaysShowMonsters.Value);
             }
 
             float now = Time.realtimeSinceStartup;
@@ -2525,9 +2549,12 @@ namespace OverlayHUD
                 knownEnemyParents.RemoveAll((enemy) => enemy == null);
                 if (!knownEnemyParents.Contains(component))
                 {
+                    var enemy = ReadMember(component, "Enemy") as Component;
+                    if (enemy == null) return;
                     knownEnemyParents.Add(component);
                     if (Plugin.instance != null)
                     {
+                        Plugin.instance.TrackEncounterTarget(component, enemy);
                         Plugin.instance.enemyRosterDirty = true;
                         Plugin.instance.nextScanAt = 0f;
                     }
@@ -2694,8 +2721,9 @@ namespace OverlayHUD
             if (!string.IsNullOrWhiteSpace(enemyName)) return FindKnownMonster(enemyName) ?? enemyName;
 
             // Only actual EnemyParent instances reach this fallback, never arbitrary scene objects.
-            GameObject root = GetEnemyRoot(enemyParent);
-            return root != null ? root.name : enemyParent.name;
+            string prefab = enemyParent.name.Replace("(Clone)", "").Trim();
+            if (prefab.StartsWith("Enemy - ", StringComparison.OrdinalIgnoreCase)) prefab = prefab.Substring(8);
+            return FindKnownMonster(prefab) ?? prefab;
         }
 
         private static string GetEnemyTierJson(EnemyCandidate candidate)
@@ -2805,12 +2833,6 @@ namespace OverlayHUD
             return json.ToString();
         }
 
-        private static bool ShouldUseLegacyVisionFallback(Component enemyParent)
-        {
-            string monsterName = ResolveMonsterName(enemyParent);
-            return monsterName != null && PlayerVisionLegacyFallbackMonsters.Contains(monsterName);
-        }
-
         private static bool IsEnemyParentPlayerClose(Component enemyParent)
         {
             object playerClose = ReadMember(enemyParent, "playerClose");
@@ -2823,15 +2845,7 @@ namespace OverlayHUD
             return playerVeryClose is bool isPlayerVeryClose && isPlayerVeryClose;
         }
 
-        private bool IsEnemyOnScreenVisible(Component enemyOnScreen)
-        {
-            object onScreenLocal = ReadMember(enemyOnScreen, "OnScreenLocal");
-            object culledLocal = ReadMember(enemyOnScreen, "CulledLocal");
-            return onScreenLocal is bool isOnScreen && isOnScreen
-                && (!(culledLocal is bool isCulled) || !isCulled);
-        }
-
-        private static IEnumerator WatchBlindEnemyPlayerClose(IEnumerator inner, Component enemyParent)
+        private static IEnumerator WatchEnemyProximity(IEnumerator inner, Component enemyParent)
         {
             bool wasPlayerClose = IsEnemyParentPlayerClose(enemyParent);
             bool wasPlayerVeryClose = instance != null && IsEnemyParentPlayerVeryClose(enemyParent);
@@ -2848,79 +2862,17 @@ namespace OverlayHUD
                 {
                     plugin.SyncEnemyParentStatusChanged(enemyParent);
                 }
-                if (isPlayerVeryClose && !wasPlayerVeryClose
-                    && (!plugin.preferPlayerVisionDetection.Value
-                        || !HasEnemyOnScreen(enemyParent)
-                        || ShouldUseLegacyVisionFallback(enemyParent)))
-                {
-                    plugin.HandleBlindEnemyPlayerVeryClose(enemyParent);
-                }
                 wasPlayerClose = isPlayerClose;
                 wasPlayerVeryClose = isPlayerVeryClose;
             }
         }
 
-        private static IEnumerator WatchEnemyOnScreen(IEnumerator inner, Component enemyOnScreen)
+        private void RecordLocalEncounter(Component parent, int id)
         {
-            Component enemyParent = null;
-            int instanceId = 0;
-            bool encounterHandled = false;
-            while (inner.MoveNext())
-            {
-                yield return inner.Current;
-
-                Plugin plugin = instance;
-                if (plugin == null || !plugin.gameplayActive || enemyOnScreen == null) continue;
-                if (encounterHandled) continue;
-                if (!plugin.preferPlayerVisionDetection.Value) continue;
-
-                if (enemyParent == null) enemyParent = GetEnemyParentFromOnScreen(enemyOnScreen);
-                if (enemyParent == null) continue;
-
-                if (instanceId == 0) instanceId = ResolveEnemyInstanceId(enemyParent);
-                if (instanceId != 0 && IsEnemySent(instanceId))
-                {
-                    encounterHandled = true;
-                    continue;
-                }
-
-                if (!plugin.IsEnemyOnScreenVisible(enemyOnScreen)) continue;
-                plugin.HandleEnemyOnScreenVisible(enemyParent, ref instanceId);
-                if (instanceId != 0 && IsEnemySent(instanceId)) encounterHandled = true;
-            }
-        }
-
-        private void HandleBlindEnemyPlayerVeryClose(Component enemyParent)
-        {
-            if (enemyParent == null || HasEnemyVision(enemyParent)) return;
-            if (preferPlayerVisionDetection.Value
-                && HasEnemyOnScreen(enemyParent)
-                && !ShouldUseLegacyVisionFallback(enemyParent)) return;
-
-            int instanceId = ResolveEnemyInstanceId(enemyParent);
-            if (instanceId == 0 || IsEnemySent(instanceId)) return;
-
-            RegisterEnemyParent(enemyParent);
-            string monsterName = null;
-            if (PublishEnemyParentEncounter(enemyParent, ref instanceId, ref monsterName)) return;
-
-            pendingEncounterIds.Add(instanceId);
-            enemyRosterDirty = true;
-            nextScanAt = 0f;
-        }
-
-        private void HandleEnemyOnScreenVisible(Component enemyParent, ref int instanceId)
-        {
-            if (!preferPlayerVisionDetection.Value) return;
-            if (enemyParent == null) return;
-            if (instanceId == 0) instanceId = ResolveEnemyInstanceId(enemyParent);
-            if (instanceId == 0 || IsEnemySent(instanceId)) return;
-
-            RegisterEnemyParent(enemyParent);
-            string monsterName = null;
-            if (PublishEnemyParentEncounter(enemyParent, ref instanceId, ref monsterName)) return;
-
-            pendingEncounterIds.Add(instanceId);
+            if (id == 0 || IsEnemySent(id) || pendingEncounterIds.Contains(id)) return;
+            string name = null;
+            if (PublishEnemyParentEncounter(parent, ref id, ref name)) return;
+            pendingEncounterIds.Add(id);
             enemyRosterDirty = true;
             nextScanAt = 0f;
         }
@@ -2963,32 +2915,11 @@ namespace OverlayHUD
             return true;
         }
 
-        private void HandleEnemyVisionTrigger(object vision, int playerId)
+        private void HandleEnemyVisionTrigger(object vision, Component player)
         {
-            if (!gameplayActive || vision == null) return;
-            int localViewId = GetLocalPlayerViewId();
-            if (playerId != localViewId) return;
-
-            if (!TryGetVisionEnemyCache(vision, out VisionEnemyCache visionEnemy)) return;
-            Component enemyParent = visionEnemy.EnemyParent;
-            if (preferPlayerVisionDetection.Value
-                && HasEnemyOnScreen(enemyParent)
-                && !ShouldUseLegacyVisionFallback(enemyParent)) return;
-            int instanceId = visionEnemy.InstanceId;
-            if (instanceId == 0 || IsEnemySent(instanceId)) return;
-            if (pendingEncounterIds.Contains(instanceId)) return;
-
-            RegisterEnemyParent(enemyParent);
-            string monsterName = null;
-            if (PublishEnemyParentEncounter(enemyParent, ref instanceId, ref monsterName))
-            {
-                pendingEncounterIds.Remove(instanceId);
-                return;
-            }
-
-            pendingEncounterIds.Add(instanceId);
-            enemyRosterDirty = true;
-            nextScanAt = 0f;
+            if (!gameplayActive || vision == null || player == null || player != LocalEncounterPlayer()) return;
+            if (TryGetVisionEnemyCache(vision, out var target))
+                RecordPersonalDetection(target.EnemyParent, target.InstanceId);
         }
 
         private bool TryGetVisionEnemyCache(object vision, out VisionEnemyCache visionEnemy)
@@ -3040,92 +2971,10 @@ namespace OverlayHUD
             }
         }
 
-        private static bool HasEnemyVision(Component enemyParent)
-        {
-            if (enemyParent == null) return false;
-            Plugin plugin = instance;
-            if (plugin != null)
-            {
-                int parentId = enemyParent.GetInstanceID();
-                if (plugin.enemyHasVisionByParentId.TryGetValue(parentId, out bool cachedValue)) return cachedValue;
-                bool value = ReadEnemyHasVision(enemyParent);
-                plugin.enemyHasVisionByParentId[parentId] = value;
-                return value;
-            }
-
-            return ReadEnemyHasVision(enemyParent);
-        }
-
-        private static bool ReadEnemyHasVision(Component enemyParent)
-        {
-            Component enemy = ReadMember(enemyParent, "Enemy") as Component;
-            object hasVision = ReadMember(enemy, "HasVision");
-            return hasVision is bool value && value;
-        }
-
-        private static bool HasEnemyOnScreen(Component enemyParent)
-        {
-            if (enemyParent == null) return false;
-            Plugin plugin = instance;
-            if (plugin != null)
-            {
-                int parentId = enemyParent.GetInstanceID();
-                if (plugin.enemyHasOnScreenByParentId.TryGetValue(parentId, out bool cachedValue)) return cachedValue;
-                bool value = ReadEnemyHasOnScreen(enemyParent);
-                plugin.enemyHasOnScreenByParentId[parentId] = value;
-                return value;
-            }
-
-            return ReadEnemyHasOnScreen(enemyParent);
-        }
-
-        private static bool ReadEnemyHasOnScreen(Component enemyParent)
-        {
-            Component enemy = ReadMember(enemyParent, "Enemy") as Component;
-            object hasOnScreen = ReadMember(enemy, "HasOnScreen");
-            if (hasOnScreen is bool value) return value;
-            return enemy != null && enemy.GetComponent("EnemyOnScreen") != null;
-        }
-
-        private static Component GetEnemyParentFromOnScreen(Component enemyOnScreen)
-        {
-            if (enemyOnScreen == null) return null;
-            Component enemy = ReadMember(enemyOnScreen, "Enemy") as Component;
-            if (enemy == null) enemy = enemyOnScreen.GetComponent("Enemy");
-            return ReadMember(enemy, "EnemyParent") as Component;
-        }
-
         private static int ResolveEnemyInstanceId(Component enemyParent)
         {
             GameObject root = enemyParent == null ? null : GetEnemyRoot(enemyParent);
             return root == null ? 0 : root.GetInstanceID();
-        }
-
-        private int GetLocalPlayerViewId()
-        {
-            if (cachedLocalPlayerViewId != int.MinValue) return cachedLocalPlayerViewId;
-            cachedLocalPlayerViewId = ResolveLocalPlayerViewId();
-            return cachedLocalPlayerViewId;
-        }
-
-        private static int ResolveLocalPlayerViewId()
-        {
-            object localViewId = InvokeNoArgMethod(ResolveGameType("SemiFunc"), "PhotonViewIDPlayerAvatarLocal");
-            if (localViewId != null)
-            {
-                try
-                {
-                    return Convert.ToInt32(localViewId, CultureInfo.InvariantCulture);
-                }
-                catch
-                {
-                }
-            }
-
-            object player = InvokeNoArgMethod(ResolveGameType("SemiFunc"), "PlayerAvatarLocal");
-            if (player == null) player = ReadMember(ResolveGameType("PlayerAvatar"), "instance");
-            object photonView = ReadMember(player, "photonView");
-            return ReadIntMember(photonView, "ViewID");
         }
 
         private static readonly Dictionary<string, Type> gameTypeCache = new Dictionary<string, Type>();
@@ -3225,21 +3074,6 @@ namespace OverlayHUD
             try
             {
                 return method.Invoke(method.IsStatic ? null : source, null);
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private static object InvokePlayerAvatarGetFromPhotonID(int photonViewId)
-        {
-            MethodInfo method = AccessTools.Method("SemiFunc:PlayerAvatarGetFromPhotonID");
-            if (method == null) return null;
-
-            try
-            {
-                return method.Invoke(null, new object[] { photonViewId });
             }
             catch
             {
@@ -3672,14 +3506,7 @@ namespace OverlayHUD
 
         private static string FindKnownMonster(string raw)
         {
-            string key = Normalize(raw);
-            foreach (KeyValuePair<string, string> pair in KnownMonsters)
-            {
-                // Substring matches misclassify new monsters (e.g. "Shadow Beast").
-                if (key == pair.Key || key == Normalize(pair.Value)) return pair.Value;
-            }
-
-            return null;
+            return KnownMonsters.TryGetValue(Normalize(raw), out string monster) ? monster : null;
         }
 
         private static string Normalize(string value)

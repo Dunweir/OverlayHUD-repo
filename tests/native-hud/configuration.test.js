@@ -10,12 +10,14 @@ const sections = Object.fromEntries([...source.matchAll(/private const string (N
 const bindings = [...source.matchAll(/BindNative(?:Setting|Toggle)\((Native\w+Section), "([^"]+)", ([^,]+),\s*"([^"]*)", (\d+)/g)]
   .map((match) => ({ section: sections[match[1]], key: match[2], value: match[3], description: match[4], order: Number(match[5]) }));
 const expectedGroups = {
-  'Native - General': ['Enabled', 'Language', 'SaveTimestamps'],
-  'Native - Layout': ['Alignment', 'OffsetX', 'OffsetY', 'Scale', 'HorizontalLayout', 'HorizontalColumns', 'Columns', 'MonsterSize', 'UpgradeSize', 'UpgradeRows', 'WrapValueLabels'],
-  'Native - Information': ['ShowLevel', 'ShowTimer', 'ShowMapValue', 'ShowLostValue', 'ShowUpgrades'],
-  'Native - Monsters': ['ShowMonsters', 'ShowHealth', 'ShowRespawnTimer', 'ShowRespawnIndicator', 'ShowStrength', 'ShowMonsterCounts', 'OnlyAliveMonsters', 'FilterUndetectedMonsters'],
-  'Native - Effects': ['Animations', 'ShowProximityWaves', 'ShowDamageNumbers', 'ShowDestroyedItemAlerts', 'UseGameUIEffects', 'ShowTooltips'],
-  'Native - Upgrades': [],
+  'Appearance': ['Language', 'Style', 'UseGameUIEffects', 'HideInPauseMenu', 'LegacyIcons'],
+  'Controls': ['ToggleOverlayKey'],
+  'General': ['Enabled', 'SaveTimestamps'],
+  'Layout': ['Alignment', 'OffsetX', 'OffsetY', 'Scale', 'HorizontalLayout', 'HorizontalColumns', 'Columns', 'MonsterSize', 'UpgradeSize', 'UpgradeRows', 'WrapValueLabels'],
+  'Information': ['ShowLevel', 'ShowTimer', 'ShowMapValue', 'ShowLostValue', 'ShowUpgrades'],
+  'Monsters': ['ShowMonsters', 'ShowHealth', 'ShowRespawnTimer', 'ShowRespawnIndicator', 'ShowStrength', 'ShowMonsterCounts', 'OnlyAliveMonsters', 'FilterUndetectedMonsters'],
+  'Effects': ['Animations', 'ShowProximityWaves', 'ShowDamageNumbers', 'ShowDestroyedItemAlerts', 'ShowTooltips'],
+  'Upgrades': [],
 };
 
 function compiledSource(nativeOnly) {
@@ -54,22 +56,24 @@ test('native settings use exactly the requested sections and intuitive display o
     assert.deepEqual([...group].sort((a, b) => b.order - a.order).map((binding) => binding.key), keys, section);
     assert.equal(new Set(group.map((binding) => binding.order)).size, group.length, section);
   }
-  assert.doesNotMatch(source, /"NativeHUD(?:\.Upgrades)?"|"Overlay"|Electron-style|\(old\)|compatibility/i);
+  assert.doesNotMatch(source, /BindNative(?:Setting|Toggle)\("(?:NativeHUD|Overlay)"|Electron-style|\(old\)/i);
   assert.match(source, /public int Order;/);
   assert.match(source, /new ConfigDescription\(description, acceptableValues,\s*new NativeConfigurationManagerAttributes \{ Order = order \}\)/);
 });
 
 test('native defaults and acceptable value constraints are preserved', () => {
   const specialDefaults = {
+    ToggleOverlayKey: '"F11"', Style: '"Game"', LegacyIcons: 'false',
     SaveTimestamps: 'false', Language: 'NativeHudLanguage.DefaultLanguage', Alignment: '"Center"', OffsetX: '0f', OffsetY: '50f', Scale: '1f',
     HorizontalColumns: '11', Columns: '4', MonsterSize: '70f', UpgradeSize: '38f', UpgradeRows: '2',
-    OnlyAliveMonsters: 'false', FilterUndetectedMonsters: 'false', ShowDestroyedItemAlerts: 'false', ShowTooltips: 'false',
+    OnlyAliveMonsters: 'false', FilterUndetectedMonsters: 'false', ShowTooltips: 'false',
   };
   for (const binding of bindings) {
     assert.equal(binding.value, specialDefaults[binding.key] ?? 'true', binding.key);
   }
   const constraints = [
     'new AcceptableValueList<string>("ru", "en")',
+    'new AcceptableValueList<string>("Game", "Classic")',
     'new AcceptableValueList<string>("Left", "Center", "Right")',
     'new AcceptableValueRange<float>(-1920f, 1920f)',
     'new AcceptableValueRange<float>(0f, 1080f)',
@@ -92,10 +96,18 @@ test('all twelve per-upgrade toggles use the upgrades section with descending or
 
 test('live updates cover every native section and exclude restart-only renderer selection', () => {
   const handler = source.slice(source.indexOf('private void OnNativeSettingChanged('), source.indexOf('private NativeHudOptions GetNativeOptions('));
-  assert.deepEqual([...handler.matchAll(/section == (Native\w+Section)/g)].map((match) => sections[match[1]]), Object.keys(expectedGroups));
+  assert.deepEqual([...handler.matchAll(/section == (Native\w+Section)/g)].map((match) => sections[match[1]]), Object.keys(expectedGroups).filter((section) => section !== 'Controls'));
   assert.match(handler, /nativeOptionsDirty = true;/);
   assert.doesNotMatch(handler, /"General"|Renderer/);
   assert.match(source, /Config.SettingChanged -= OnNativeSettingChanged;\s*Config.SettingChanged \+= OnNativeSettingChanged;/);
+});
+
+test('startup applies the saved style and loads its fallback font before the first header layout', () => {
+  const hud = fs.readFileSync(path.join(__dirname, '../../overlay-hud/NativeHud.cs'), 'utf8');
+  const constructor = hud.slice(hud.indexOf('internal NativeHud('), hud.indexOf('private static RectTransform Rect('));
+  assert.match(source, /new NativeHud\(nativeState, options,/);
+  assert.match(constructor, /Configure\(settings\);[\s\S]*CreateHeader\(\);/);
+  assert.match(hud, /if \(options.GameStyle && robotoRegular == null\) robotoRegular = LoadFont\("roboto-regular"\);/);
 });
 
 test('combined build defaults to Electron and retains initialization fallback', () => {
@@ -111,7 +123,7 @@ test('native-only build has no renderer selector, desktop wording or fallback', 
   const nativeOnly = compiledSource(true);
   assert.match(nativeOnly, /private bool nativeMode;/);
   assert.match(nativeOnly, /nativeMode = true;/);
-  assert.doesNotMatch(nativeOnly, /RendererMode|"Renderer"|"General"|Electron|desktop|HTTP bridge/i);
+  assert.doesNotMatch(nativeOnly, /RendererMode|"Renderer"|Electron|desktop|HTTP bridge/i);
   const failure = initializationFailure(nativeOnly);
   assert.match(failure, /nativeHud\?\.Dispose\(\);\s*nativeHud = null;/);
   assert.match(failure, /Logger.LogError\("Native HUD initialization failed: " \+ error\)/);

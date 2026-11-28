@@ -27,11 +27,11 @@ Check(defaults.Scale == 1 && defaults.OffsetX == 0 && defaults.OffsetY == 50
     "Native HUD layout/language defaults changed");
 Check(defaults.HorizontalLayout && defaults.Enabled && defaults.ShowLevel && defaults.ShowTimer
     && defaults.ShowMapValue && defaults.ShowLostValue && defaults.ShowMonsters && defaults.ShowProximityWaves
-    && defaults.ShowRespawnIndicator && !defaults.ShowDestroyedItemAlerts && defaults.ShowHealth
+    && defaults.ShowRespawnIndicator && defaults.ShowDestroyedItemAlerts && defaults.ShowHealth
     && defaults.ShowRespawnTimer && defaults.ShowStrength && defaults.ShowUpgrades && defaults.ShowMonsterCounts
     && defaults.ShowDamageNumbers && defaults.Animations && defaults.WrapValueLabels
     && !defaults.OnlyAliveMonsters && !defaults.FilterUndetectedMonsters && !defaults.ShowTooltips
-    && defaults.UseGameUIEffects,
+    && defaults.UseGameUIEffects && defaults.GameStyle,
     "Native HUD toggle defaults changed");
 defaults.Language = "ru";
 Check(defaults.Translate("Уровень", "Level") == "Уровень", "Russian translation failed");

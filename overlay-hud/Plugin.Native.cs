@@ -14,12 +14,16 @@ namespace OverlayHUD
             Native
         }
 #endif
-        private const string NativeGeneralSection = "Native - General";
-        private const string NativeLayoutSection = "Native - Layout";
-        private const string NativeInformationSection = "Native - Information";
-        private const string NativeMonstersSection = "Native - Monsters";
-        private const string NativeEffectsSection = "Native - Effects";
-        private const string NativeUpgradesSection = "Native - Upgrades";
+        private const string NativeAppearanceSection = "Appearance";
+        private const string NativeControlsSection = "Controls";
+        private const string NativeGeneralSection = "General";
+        private const string NativeLayoutSection = "Layout";
+        private const string NativeInformationSection = "Information";
+        private const string NativeMonstersSection = "Monsters";
+        private const string NativeEffectsSection = "Effects";
+        private const string NativeUpgradesSection = "Upgrades";
+        private ConfigEntry<string> toggleOverlayKey;
+        private KeyboardShortcut toggleOverlayShortcut;
         private ConfigEntry<bool> legacyIcons;
         private ConfigEntry<string> nativeStyle;
         private bool nativeMode;
@@ -48,14 +52,21 @@ namespace OverlayHUD
             nativeMode = BindNativeSetting("General", "Renderer", RendererMode.Electron,
                 "Electron desktop HUD (default) or Native Unity HUD. Restart the game after changing.", 100).Value == RendererMode.Native;
 #endif
-            legacyIcons = BindNativeToggle("Appearance", "LegacyIcons", false,
-                "Use the original monster icons instead of the new artwork in either renderer.", 100);
-            nativeStyle = BindNativeSetting("Native - Appearance", "Style", "Classic",
-                "Game uses the in-game quota text and inventory slot artwork. Applies immediately.", 100,
-                new AcceptableValueList<string>("Classic", "Game"));
-            nativeEnabled = BindNativeToggle(NativeGeneralSection, "Enabled", true, "Show the native HUD without stopping game-state tracking.", 100);
-            nativeLanguage = BindNativeSetting(NativeGeneralSection, "Language", NativeHudLanguage.DefaultLanguage,
-                "Native HUD language: ru (Russian) or en (English). Defaults to Russian for a Russian OS UI language, English otherwise. Saved choices are preserved. Applies immediately.", 90, new AcceptableValueList<string>("ru", "en"));
+            nativeLanguage = BindNativeSetting(NativeAppearanceSection, "Language", NativeHudLanguage.DefaultLanguage,
+                "HUD language. Defaults to the operating system UI language if supported.", 100, new AcceptableValueList<string>("ru", "en"));
+            nativeStyle = BindNativeSetting(NativeAppearanceSection, "Style", "Game",
+                "Game uses the in-game quota text and inventory slot artwork. Applies immediately.", 90,
+                new AcceptableValueList<string>("Game", "Classic"));
+            nativeGameUIEffects = BindNativeToggle(NativeAppearanceSection, "UseGameUIEffects", true,
+                "Use the game's UI camera. Disable for sharper text and icons.", 80);
+            hideInPauseMenu = BindNativeToggle(NativeAppearanceSection, "HideInPauseMenu", true,
+                "Hide the HUD while your pause menu or one of its submenus is open.", 70);
+            legacyIcons = BindNativeToggle(NativeAppearanceSection, "LegacyIcons", false,
+                "Use the original monster icons.", 60);
+            toggleOverlayKey = BindNativeSetting(NativeControlsSection, "ToggleOverlayKey", "F11",
+                "Toggle the HUD and save its Enabled setting. Enter a key name or a combination, e.g. F11 or F11 + LeftShift. Enter None to disable.", 100);
+            toggleOverlayShortcut = KeyboardShortcut.Deserialize(toggleOverlayKey.Value);
+            nativeEnabled = BindNativeToggle(NativeGeneralSection, "Enabled", true, "Show the HUD while continuing to track the run.", 100);
             nativeSaveTimestamps = BindNativeSetting(NativeGeneralSection, "SaveTimestamps", false,
                 "Save level start times, map names and seen monster names/counts in BepInEx/plugins/OverlayHUD/timestamps. Disabling finalizes the current line; enabling starts at the next level.", 80);
 
@@ -85,7 +96,7 @@ namespace OverlayHUD
             nativeTimer = BindNativeToggle(NativeInformationSection, "ShowTimer", true, "Show the elapsed level timer.", 90);
             nativeMapValue = BindNativeToggle(NativeInformationSection, "ShowMapValue", true, "Show the value of valuables remaining on the map.", 80);
             nativeLostValue = BindNativeToggle(NativeInformationSection, "ShowLostValue", true, "Show the lost value of valuables.", 70);
-            nativeUpgrades = BindNativeToggle(NativeInformationSection, "ShowUpgrades", true, "Show player upgrade icons; individual upgrades can also be hidden in Native - Upgrades.", 60);
+            nativeUpgrades = BindNativeToggle(NativeInformationSection, "ShowUpgrades", true, "Show player upgrade icons; individual upgrades can also be hidden in Upgrades.", 60);
 
             nativeMonsters = BindNativeToggle(NativeMonstersSection, "ShowMonsters", true, "Show the monster tiles; does not hide the level, timer, values or upgrades.", 100);
             nativeHealth = BindNativeToggle(NativeMonstersSection, "ShowHealth", true, "Show monster health bars. Numeric HP is available in hover tooltips when ShowTooltips is enabled.", 90);
@@ -99,9 +110,7 @@ namespace OverlayHUD
             nativeAnimations = BindNativeToggle(NativeEffectsSection, "Animations", true, "Animate HUD transitions and effects. False also disables waves, damage flashes and floating damage numbers; numeric timers still update.", 100);
             nativeProximityWaves = BindNativeToggle(NativeEffectsSection, "ShowProximityWaves", true, "Show proximity waves around nearby monster tiles.", 90);
             nativeDamageNumbers = BindNativeToggle(NativeEffectsSection, "ShowDamageNumbers", true, "Show floating monster damage numbers.", 80);
-            nativeDestroyedItemAlerts = BindNativeToggle(NativeEffectsSection, "ShowDestroyedItemAlerts", false, "Show notifications about destroyed valuables and their last holder.", 70);
-            nativeGameUIEffects = BindNativeToggle(NativeEffectsSection, "UseGameUIEffects", true,
-                "Use the game's UI camera for either HUD style. Disable for sharper text and icons. Applies immediately.", 60);
+            nativeDestroyedItemAlerts = BindNativeToggle(NativeEffectsSection, "ShowDestroyedItemAlerts", true, "Show notifications about destroyed valuables and their last holder.", 70);
             nativeTooltips = BindNativeToggle(NativeEffectsSection, "ShowTooltips", false, "Show monster and upgrade tooltips in Classic style while the game cursor is unlocked. Does not unlock or capture the cursor. Tooltips are disabled while UseGameUIEffects is active.", 50);
 
             BindNativeUpgrade("strength", "Strength");
@@ -124,9 +133,8 @@ namespace OverlayHUD
             try
             {
                 NativeHudOptions options = GetNativeOptions();
-                nativeHud = new NativeHud(nativeState, options.Columns, options.HorizontalLayout,
+                nativeHud = new NativeHud(nativeState, options,
                     message => Logger.LogInfo(message));
-                nativeHud.Configure(options);
                 nativeTimestamps = new NativeTimestampWriter(nativeState, LocalizedHudNames,
                     System.IO.Path.Combine(BepInEx.Paths.PluginPath, "OverlayHUD", "timestamps"),
                     error => Logger.LogWarning("Native timestamp saving disabled for this session: " + error.Message));
@@ -155,6 +163,8 @@ namespace OverlayHUD
         private ConfigEntry<T> BindNativeSetting<T>(string section, string key, T defaultValue,
             string description, int order, AcceptableValueBase acceptableValues = null)
         {
+            if (oldHudSettings != null)
+                MoveConfigEntry(oldHudSettings, "NativeHUD", key, section, key);
             return Config.Bind(section, key, defaultValue, new ConfigDescription(description, acceptableValues,
                 new NativeConfigurationManagerAttributes { Order = order }));
         }
@@ -172,8 +182,10 @@ namespace OverlayHUD
 
         private void OnNativeSettingChanged(object sender, SettingChangedEventArgs args)
         {
+            if (args.ChangedSetting == toggleOverlayKey)
+                toggleOverlayShortcut = KeyboardShortcut.Deserialize(toggleOverlayKey.Value);
             string section = args.ChangedSetting.Definition.Section;
-            if (section == "Appearance" || section == "Native - Appearance" || section == NativeGeneralSection || section == NativeLayoutSection
+            if (section == NativeAppearanceSection || section == NativeGeneralSection || section == NativeLayoutSection
                 || section == NativeInformationSection || section == NativeMonstersSection
                 || section == NativeEffectsSection || section == NativeUpgradesSection)
                 nativeOptionsDirty = true;

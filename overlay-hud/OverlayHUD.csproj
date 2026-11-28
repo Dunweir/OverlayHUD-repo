@@ -4,9 +4,9 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <AssemblyName>OverlayHUD</AssemblyName>
-    <Version>26.11.7</Version>
+    <Version>26.12.0</Version>
     <RootNamespace>OverlayHUD</RootNamespace>
-    <NativeOnly Condition="'$(NativeOnly)' == ''">false</NativeOnly>
+    <NativeOnly Condition="'$(NativeOnly)' == ''">true</NativeOnly>
     <DefaultItemExcludes>$(DefaultItemExcludes);bin\**;obj\**;dist\**</DefaultItemExcludes>
   </PropertyGroup>
 
@@ -75,6 +75,10 @@
     </Reference>
     <Reference Include="UnityEngine.CoreModule">
       <HintPath>C:\Program Files (x86)\Steam\steamapps\common\REPO\REPO_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.ParticleSystemModule">
+      <HintPath>C:\Program Files (x86)\Steam\steamapps\common\REPO\REPO_Data\Managed\UnityEngine.ParticleSystemModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.PhysicsModule">
