@@ -8,35 +8,51 @@ AI tools including Claude and GPT were used to create OverlayHUD.
 
 [English](#english) · [Русский](#русский)
 
+## Gameplay / Геймплей
+
+### Monster detection / Обнаружение игрока
+
+Three Bangers enter the corridor. The fifth tile reveals the group (×3). Watch the blue bar below its health turn red and the Taxman emoji appear as they spot the player.
+
+В коридоре появляются три подрывника. Пятая карточка раскрывает группу (×3). Когда подрывники замечают игрока, голубая полоска под ХП становится красной и появляются эмодзи налоговика.
+
+![Three Bangers spot the player / Подрывники замечают игрока](https://raw.githubusercontent.com/Dunweir/OverlayHUD-repo/master/docs/images/26.12.0/banger-encounter.webp)
+
+### Damage and respawn / Урон и респавн
+
+Watch the sixth tile from the left. The monster loses health after the shot. When it dies, the portrait darkens and a respawn timer of about 15 minutes appears below it.
+
+На шестой карточке слева видно, как после выстрела падает здоровье. Когда монстр погибает, портрет темнеет и под ним появляется таймер респавна примерно на 15 минут.
+
+![Monster health and respawn countdown / Здоровье монстра и таймер респавна](https://raw.githubusercontent.com/Dunweir/OverlayHUD-repo/master/docs/images/26.12.0/monster-respawn.webp)
+
+### Broken valuable / Разрушение предмета
+
+A $7,000 valuable breaks. The loss total rises from $14,229 to $21,229, and a message below the tiles names the player and the item.
+
+Игрок разбивает ценность за $7 000. Потери увеличиваются с $14 229 до $21 229. Под карточками появляется уведомление с именем игрока и названием предмета.
+
+![Broken valuable, loss total and notification / Поломка, потери и уведомление](https://raw.githubusercontent.com/Dunweir/OverlayHUD-repo/master/docs/images/26.12.0/valuable-destroyed.webp)
+
+### Game UI effects / Эффекты игрового интерфейса
+
+The same HUD before and after toggling `UseGameUIEffects`, shown at the same scale. / Один и тот же HUD до и после переключения `UseGameUIEffects`, в одинаковом масштабе.
+
+**On · Включено** — game glow and colour fringing / свечение и цветные контуры
+
+![Game UI effects on / Игровые эффекты включены](https://raw.githubusercontent.com/Dunweir/OverlayHUD-repo/master/docs/images/26.12.0/ui-effects-on.png)
+
+**Off · Выключено** — crisp text and icons / чёткие цифры и иконки
+
+![Game UI effects off / Игровые эффекты выключены](https://raw.githubusercontent.com/Dunweir/OverlayHUD-repo/master/docs/images/26.12.0/ui-effects-off.png)
+
 ## English
 
 Keep track of your run without leaving the game. OverlayHUD displays encountered monsters, player upgrades and valuable statistics directly inside R.E.P.O., with a customizable layout and optional visual effects.
 
 This is the **Native edition**: the HUD is rendered through Unity, with its fonts and icons bundled into the plugin. No separate application or window is required.
 
-### Encounters and damage
-
-Watch the rightmost monster take a 25 HP hit and start its respawn countdown. Two unknown tiles then reveal their monsters.
-
-![Monster encounters, damage and respawn](https://raw.githubusercontent.com/Dunweir/OverlayHUD-repo/master/docs/images/encounter-damage.webp)
-
-### When a monster spots you
-
-Look under the third tile. The blue eye bar fills as the monster notices you, then glows red when it spots you.
-
-![Personal detection bar](https://raw.githubusercontent.com/Dunweir/OverlayHUD-repo/master/docs/images/monster-sight.webp)
-
-### Native game UI effects
-
 New configs select `Game` style and hide the HUD in the pause menu. Change either setting under **Appearance**. Map value and losses use the level timer's typography with Taxman emoji. `WrapValueLabels` stacks map value above losses when enabled and puts the amounts side by side when disabled. Monster portraits use the inventory slot background. Health and detection bars span each portrait in six segments. When an item takes damage, the loss counter flashes and counts up to the new total. When a monster spots you, its detection bar shows three Taxman emoji in order: a monster, a watching eye, and the player. Destroyed-item alerts show the player and item in red and the word “destroyed” in white. Both styles use the `UseGameUIEffects` setting in **Appearance**.
-
-**UseGameUIEffects on** · Game bloom and colour fringing
-
-![Game UI effects on](https://raw.githubusercontent.com/Dunweir/OverlayHUD-repo/master/docs/images/ui-effects-on.png)
-
-**UseGameUIEffects off** · Sharper text and icons
-
-![Game UI effects off](https://raw.githubusercontent.com/Dunweir/OverlayHUD-repo/master/docs/images/ui-effects-off.png)
 
 ### Features
 
