@@ -27,6 +27,8 @@ Dictionary<string, string> Table(string language) => monsters.ToDictionary(e => 
 
 var names = new HudNameLocalization();
 Check(names.MonsterName("Banger", "ru", true, false) == "Banger", "Pre-init monster fallback");
+Check(names.MonsterName("Pony", "ru", true, false) == "Пони" && names.MonsterName("Snatcher", "en", true, false) == "Pony",
+    "Pony timestamp names before localization startup");
 Check(names.MonsterName(null, "ru", true, false) == "", "Null name fallback");
 Check(names.UpgradeName(null, "ru") == "", "Null upgrade fallback");
 Check(names.UpgradeName("modUpgrade", "ru") == "modUpgrade", "Unknown upgrade fallback");

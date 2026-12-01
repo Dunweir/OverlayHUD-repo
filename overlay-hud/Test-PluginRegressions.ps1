@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 # Run the actual plugin methods with small runtime doubles; no Unity player required.
-$source = (Get-Content (Join-Path $PSScriptRoot 'Plugin.cs') -Raw) + (Get-Content (Join-Path $PSScriptRoot 'Plugin.ValuableBox.cs') -Raw)
+$source = (Get-Content (Join-Path $PSScriptRoot 'Plugin.cs') -Raw -Encoding UTF8) + (Get-Content (Join-Path $PSScriptRoot 'Plugin.ValuableBox.cs') -Raw -Encoding UTF8)
 function Get-PluginMethod([string] $name) {
     $match = [regex]::Match($source, '(?m)^        private [^\r\n]*\b' + $name + '\(')
     if (-not $match.Success) { throw "Method not found: $name" }
@@ -80,7 +80,8 @@ public class PluginRegressionTests
         foreach (var pair in new Dictionary<string, string> {
             { "Duck", "Apex Predator" }, { "Runner", "Reaper" }, { "Thin Man", "Shadow Child" },
             { "Tumbler", "Chef" }, { "Spinny", "Gambit" }, { "Shadow", "Loom" }, { "Tricycle", "Bella" },
-            { "Bomb Thrower", "Cleanup Crew" }, { "Valuable Thrower", "Rugrat" }, { "Gnome", "Gnomes" }
+            { "Bomb Thrower", "Cleanup Crew" }, { "Valuable Thrower", "Rugrat" }, { "Gnome", "Gnomes" },
+            { "Snatcher", "Pony" }, { "\u041f\u043e\u043d\u0438", "Pony" }
         })
             Check(FindKnownMonster(pair.Key) == pair.Value && FindKnownMonster(pair.Value) == pair.Value,
                 "Enemy prefab and HUD name agree: " + pair.Key);

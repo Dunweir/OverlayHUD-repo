@@ -114,6 +114,8 @@ namespace OverlayHUD
             // Use the configured HUD language, never the game's selected locale.
             if (tables.TryGetValue(language == "en" ? "en" : "ru", out var localized)
                 && localized.TryGetValue(key, out string value)) return value;
+            // A timestamp can finalize before the requested HUD table finishes loading.
+            if (key == "ENEMY.SNATCHER") return language == "en" ? "Pony" : "Пони";
             if (tables.TryGetValue("en", out var english) && english.TryGetValue(key, out value)) return value;
             return fallback;
         }

@@ -90,6 +90,8 @@ namespace OverlayHUD
             { "mentalist", "Mentalist" },
             { "oogly", "Oogly" },
             { "peeper", "Peeper" },
+            { "pony", "Pony" },
+            { "пони", "Pony" },
             { "reaper", "Reaper" },
             { "robe", "Robe" },
             { "rugrat", "Rugrat" },
@@ -99,6 +101,7 @@ namespace OverlayHUD
             { "spewer", "Spewer" },
             { "slowmouth", "Spewer" },
             { "slowwalker", "Trudge" },
+            { "snatcher", "Pony" },
             { "spinny", "Gambit" },
             { "thinman", "Shadow Child" },
             { "tick", "Tick" },
@@ -736,12 +739,15 @@ namespace OverlayHUD
                     Logger.LogInfo("Patched PhysGrabObject.GrabPlayerAddRPC for last-grabber tracking.");
                 }
 
-                var bangDirectorAwake = AccessTools.Method("EnemyBangDirector:Awake");
                 var enemyParentAwake = AccessTools.Method("EnemyParent:Awake");
-                if (bangDirectorAwake != null && enemyParentAwake != null)
+                if (enemyParentAwake != null)
                 {
-                    harmony.Patch(bangDirectorAwake, prefix: new HarmonyMethod(typeof(Plugin), nameof(BangPackStarted)));
-                    harmony.Patch(enemyParentAwake, postfix: new HarmonyMethod(typeof(Plugin), nameof(RecordBangPack)));
+                    foreach (string director in new[] { "EnemyBangDirector", "EnemyGnomeDirector" })
+                    {
+                        var awake = AccessTools.Method(director + ":Awake");
+                        if (awake != null) harmony.Patch(awake, prefix: new HarmonyMethod(typeof(Plugin), nameof(EnemyPackStarted)));
+                    }
+                    harmony.Patch(enemyParentAwake, postfix: new HarmonyMethod(typeof(Plugin), nameof(RecordEnemyPackMember)));
                 }
                 PatchVisionProgress(harmony);
                 if (enemyVisionTrigger != null)
@@ -857,32 +863,34 @@ namespace OverlayHUD
             }
         }
 
-        // Each vanilla Bang setup instantiates a director followed by three or six identical
-        // EnemyParents. The game destroys duplicate directors, so observe Awake before that.
-        private sealed class BangPack
+        // Each setup instantiates its director first, even when Awake destroys a duplicate
+        // director. The following parents belong to that setup on both host and clients.
+        private sealed class EnemyPack
         {
-            internal int Id, Scene, Members;
+            internal string Name;
+            internal int Id, Scene, Remaining;
         }
-        private static int bangPackSequence;
-        private static BangPack currentBangPack;
-        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Component, BangPack> bangPacks =
-            new System.Runtime.CompilerServices.ConditionalWeakTable<Component, BangPack>();
+        private static int packSequence;
+        private static EnemyPack currentPack;
+        private static readonly ConditionalWeakTable<Component, EnemyPack> enemyPacks = new ConditionalWeakTable<Component, EnemyPack>();
 
-        private static void BangPackStarted(Component __instance)
+        private static void EnemyPackStarted(Component __instance)
         {
-            currentBangPack = new BangPack { Id = ++bangPackSequence, Scene = __instance.gameObject.scene.handle };
+            bool gnomes = __instance.GetType().Name == "EnemyGnomeDirector";
+            currentPack = new EnemyPack { Id = ++packSequence, Scene = __instance.gameObject.scene.handle,
+                Name = gnomes ? "Gnomes" : "Banger", Remaining = gnomes ? 10 : 6 };
         }
 
-        private static void RecordBangPack(Component __instance)
+        private static void RecordEnemyPackMember(Component __instance)
         {
-            if (currentBangPack == null) return;
-            if (__instance.gameObject.scene.handle != currentBangPack.Scene || ResolveMonsterName(__instance) != "Banger")
+            if (currentPack == null) return;
+            if (__instance.gameObject.scene.handle != currentPack.Scene || ResolveMonsterName(__instance) != currentPack.Name)
             {
-                currentBangPack = null;
+                currentPack = null;
                 return;
             }
-            bangPacks.Add(__instance, currentBangPack);
-            if (++currentBangPack.Members == 6) currentBangPack = null;
+            enemyPacks.Add(__instance, currentPack);
+            if (--currentPack.Remaining == 0) currentPack = null;
         }
 
         private static void EnemyParentSpawnedPostfix(object __instance)
@@ -1656,6 +1664,7 @@ namespace OverlayHUD
                     json.Append(",\"health\":").Append(healthText.Length > 0 ? healthText : "0");
                     if (maxHealthText.Length > 0) json.Append(",\"maxHealth\":").Append(maxHealthText);
                 }
+                AppendMissingNativeIdentity(json, instanceId, candidate, includeTier: fallbackSlice);
                 json.Append(statusMetadata).Append('}');
             }
 
@@ -1853,8 +1862,21 @@ namespace OverlayHUD
                 json.Append(",\"health\":").Append(healthText.Length > 0 ? healthText : "0");
                 if (maxHealthText.Length > 0) json.Append(",\"maxHealth\":").Append(maxHealthText);
             }
+            AppendMissingNativeIdentity(json, instanceId, candidate, includeTier: false);
             json.Append(tierMetadata).Append(monsterMetadata).Append("}]}");
             StartCoroutine(PostMonsterStatuses(json.ToString()));
+        }
+
+        // A spawn or proximity update can precede the roster. Identify its tile without
+        // revealing it, so even the first proximity wave belongs to the correct group.
+        private void AppendMissingNativeIdentity(StringBuilder json, int id, EnemyCandidate candidate, bool includeTier)
+        {
+            if (!nativeMode || (nativeState.Monsters.TryGetValue(id, out var monster) && !string.IsNullOrEmpty(monster.Name))) return;
+            string name = ResolveMonsterName(candidate.Component);
+            if (string.IsNullOrWhiteSpace(name)) return;
+            json.Append(",\"name\":\"").Append(EscapeJson(name)).Append('"');
+            if (includeTier)
+                json.Append(",\"tier\":").Append(GetEnemyTierJson(candidate)).Append(GetMonsterMetadata(candidate));
         }
 
         private static bool ReadEnemySpawned(Component enemyParent)
@@ -2506,14 +2528,15 @@ namespace OverlayHUD
             var result = new List<EnemyCandidate>();
             var seenRoots = new HashSet<int>();
 
+            // Inactive members of a registered pack still belong to its hidden roster tile.
             foreach (Component component in GetKnownEnemyParentsSnapshot())
             {
-                AddEnemyCandidate(result, seenRoots, component, includeInactive: alwaysShowMonsters.Value);
+                AddEnemyCandidate(result, seenRoots, component, includeInactive: true);
             }
 
             foreach (Component component in FindSpawnedEnemiesFromDirector())
             {
-                AddEnemyCandidate(result, seenRoots, component, includeInactive: alwaysShowMonsters.Value);
+                AddEnemyCandidate(result, seenRoots, component, includeInactive: true);
             }
 
             float now = Time.realtimeSinceStartup;
@@ -2705,6 +2728,12 @@ namespace OverlayHUD
 
         private static string ResolveMonsterName(Component component)
         {
+            string source = ReadMonsterName(component);
+            return FindKnownMonster(source) ?? source;
+        }
+
+        private static string ReadMonsterName(Component component)
+        {
             if (component == null) return null;
             Component enemyParent = null;
             if (component.GetType().Name == "EnemyParent")
@@ -2718,12 +2747,12 @@ namespace OverlayHUD
 
             if (enemyParent == null) return null;
             string enemyName = ReadMember(enemyParent, "enemyName") as string;
-            if (!string.IsNullOrWhiteSpace(enemyName)) return FindKnownMonster(enemyName) ?? enemyName;
+            if (!string.IsNullOrWhiteSpace(enemyName)) return enemyName;
 
             // Only actual EnemyParent instances reach this fallback, never arbitrary scene objects.
             string prefab = enemyParent.name.Replace("(Clone)", "").Trim();
             if (prefab.StartsWith("Enemy - ", StringComparison.OrdinalIgnoreCase)) prefab = prefab.Substring(8);
-            return FindKnownMonster(prefab) ?? prefab;
+            return prefab;
         }
 
         private static string GetEnemyTierJson(EnemyCandidate candidate)
@@ -2751,38 +2780,20 @@ namespace OverlayHUD
         {
             Component parent = GetEnemyParent(candidate);
             if (parent == null) return false;
-            return FindKnownMonster(ReadMember(parent, "enemyName") as string) == null;
+            return FindKnownMonster(ReadMonsterName(parent)) == null;
         }
 
         private bool ShouldRevealUnknownMonster(EnemyCandidate candidate)
         {
-            if (!revealUnknownMonsters.Value || GetEnemyParent(candidate) == null) return false;
-            return UsesPlaceholderMonsterIcon(ResolveMonsterName(GetEnemyParent(candidate)));
+            if (!revealUnknownMonsters.Value) return false;
+            string name = ReadMonsterName(GetEnemyParent(candidate));
+            return !string.IsNullOrWhiteSpace(name) && FindKnownMonster(name) == null;
         }
-
-        private static bool UsesPlaceholderMonsterIcon(string monsterName)
-        {
-            if (string.IsNullOrWhiteSpace(monsterName)) return false;
-            // Match the icon selection in server.js and overlay-state.js. Icon availability
-            // is separate from IsUnknownMonster, which controls dynamic game metadata.
-            if (FindKnownMonster(monsterName) != null) return false;
-            return !MonsterIconAliases.ContainsKey(monsterName);
-        }
-
-        // Dedicated icons for monsters outside KnownMonsters; keep in sync with
-        // getMonsterFileName in server.js and overlay-state.js.
-        private static readonly Dictionary<string, string> MonsterIconAliases =
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                { "Snatcher", "snatcher" },
-                { "Pony", "snatcher" },
-                { "Пони", "snatcher" }
-            };
 
         private static void AppendMonsterMetadata(StringBuilder json, EnemyCandidate candidate)
         {
             var parent = GetEnemyParent(candidate);
-            if (parent != null && bangPacks.TryGetValue(parent, out var pack))
+            if (parent != null && enemyPacks.TryGetValue(parent, out var pack))
                 json.Append(",\"spawnGroup\":").Append(pack.Id.ToString(CultureInfo.InvariantCulture));
             if (IsUnknownMonster(candidate)) json.Append(",\"unknown\":true");
             json.Append(",\"strength\":");
@@ -3516,7 +3527,7 @@ namespace OverlayHUD
             var builder = new StringBuilder(value.Length);
             foreach (char ch in value.ToLowerInvariant())
             {
-                if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))
+                if (char.IsLetterOrDigit(ch))
                 {
                     builder.Append(ch);
                 }

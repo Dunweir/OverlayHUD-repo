@@ -283,7 +283,8 @@ namespace OverlayHUD
             }
             foreach (Monster member in Monsters.Values)
             {
-                if (groupById.ContainsKey(member.Id)) continue;
+                // A status can precede roster identity. Keep its data until we know which tile owns it.
+                if (string.IsNullOrWhiteSpace(member.Name) || groupById.ContainsKey(member.Id)) continue;
                 result.Add(new Monster
                 {
                     Id = member.Id, Name = member.Name, Tier = member.Tier, Unknown = member.Unknown,

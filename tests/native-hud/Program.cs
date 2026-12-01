@@ -190,7 +190,8 @@ try
         TimestampLevel(localizedWriter, localizedState, "{\"level\":1,\"levelName\":\"Level - Manor\"}", 0,
             language: language);
         localizedState.Apply("monster-seen", "{\"id\":1,\"name\":\"Gnome\"}", 1);
-        localizedState.Apply("monster-seen", "{\"id\":2,\"name\":\"Snatcher\"}", 1);
+        localizedState.Apply("roster", "{\"monsters\":[{\"id\":2,\"name\":\"Pony\"}]}", 0);
+        localizedState.Apply("monster-seen", "{\"id\":2,\"name\":\"Pony\"}", 1);
         localizedState.Apply("monster-seen", "{\"id\":3,\"name\":\"Animal\",\"unknown\":true}", 1);
         string nextLanguage = language == "ru" ? "en" : "ru";
         TimestampLevel(localizedWriter, localizedState, "{\"level\":2,\"levelName\":\"Mod Level - Annex\"}", 2,
@@ -549,6 +550,18 @@ static void Roster(NativeHudState target, string name, IEnumerable<int> ids, int
 }
 
 var grouped = new NativeHudState();
+var streamed = new NativeHudState();
+Roster(streamed, "Rugrat", Enumerable.Range(1, 10));
+Roster(streamed, "Gnomes", new[] { 11, 12, 13 });
+streamed.Apply("monster-status", "{\"statuses\":[{\"id\":14,\"alive\":false}]}", 0);
+foreach (int id in new[] { 11, 12, 13 })
+    streamed.Apply("monster-seen", "{\"id\":" + id + ",\"name\":\"Gnome\"}", 1);
+Check(streamed.GetDisplayMonsters(1).Count == 11 && streamed.GetDisplayMonsters(1).Single(m => m.Seen).Count == 3,
+    "An early status for the fourth gnome created a twelfth tile");
+Roster(streamed, "Gnomes", new[] { 14 });
+streamed.Apply("monster-seen", "{\"id\":14,\"name\":\"Gnome\"}", 2);
+Check(streamed.GetDisplayMonsters(2).Count == 11 && streamed.GetDisplayMonsters(2).Single(m => m.Seen).Count == 4
+    && !streamed.Monsters[14].Alive, "Fourth gnome lost its group or early status");
 Roster(grouped, "Gnome", new[] { 40, 30, 20, 10 });
 var tiles = grouped.GetDisplayMonsters(0);
 Check(tiles.Count == 1 && tiles[0].Id == 40 && tiles[0].Count == 4 && tiles[0].Name == "Gnomes",
@@ -609,6 +622,12 @@ Check(bangPacks.GetDisplayMonsters(1).Select(m => m.Count).SequenceEqual(new[] {
     "Banger six-pack split or independent trios merged");
 bangPacks.Apply("monster-seen", "{\"id\":4,\"name\":\"Banger\"}", 2);
 Check(bangPacks.GetDisplayMonsters(2).Single(m => m.Seen).Count == 6, "Banger reveal lost pack membership");
+var gnomePacks = new NativeHudState();
+for (int i = 1; i <= 14; i++)
+    gnomePacks.Apply("monster-status", "{\"statuses\":[{\"id\":" + i + ",\"name\":\"Gnomes\",\"tier\":1,\"spawnGroup\":" + (i <= 4 ? 1 : 2) + "}]}", 0);
+gnomePacks.Apply("monster-seen", "{\"id\":4,\"name\":\"Gnome\"}", 1);
+Check(gnomePacks.GetDisplayMonsters(1).Select(m => (m.Count, m.Seen)).SequenceEqual(new[] { (4, true), (10, false) }),
+    "Gnome quartet and ten-pack must stay distinct before and after a reveal");
 var arrivingPack = new NativeHudState();
 arrivingPack.Apply("monster-seen", "{\"id\":1,\"name\":\"Banger\",\"spawnGroup\":5}", 0);
 arrivingPack.Apply("roster", "{\"monsters\":[{\"id\":2,\"name\":\"Banger\",\"tier\":2,\"spawnGroup\":5}]}", 1);
@@ -683,7 +702,7 @@ sight.Apply("monster-status", "{\"statuses\":[{\"id\":1,\"detection\":0}]}", 4);
 Check(sight.GetDisplayMonsters(4).Single().Detection == 0, "Lost sight retained detection");
 
 var proximity = new NativeHudState();
-proximity.Apply("monster-status", "{\"statuses\":[{\"id\":1,\"alive\":true,\"playerClose\":true,\"playerVeryClose\":true}]}", 0);
+proximity.Apply("monster-status", "{\"statuses\":[{\"id\":1,\"name\":\"Trudge\",\"alive\":true,\"playerClose\":true,\"playerVeryClose\":true}]}", 0);
 Check(proximity.Monsters[1].PlayerClose && proximity.Monsters[1].PlayerVeryClose && !proximity.Monsters[1].Seen,
     "Incoming proximity was lost or revealed an unseen singleton");
 var proximityTile = proximity.GetDisplayMonsters(0).Single();
@@ -771,6 +790,7 @@ Check(visualGroup.Monsters.Values.All(m => !m.Seen && !m.PlayerClose && !m.Playe
     && m.RespawnDuration == 0 && m.CooldownReducedAt == -10), "Level reset retained visual metadata");
 
 var privateCooldown = new NativeHudState();
+Roster(privateCooldown, "Trudge", new[] { 1 });
 privateCooldown.Apply("monster-status", "{\"statuses\":[{\"id\":1,\"alive\":false,\"respawnRemaining\":30}]}", 0);
 privateCooldown.Apply("monster-status", "{\"statuses\":[{\"id\":1,\"alive\":false,\"respawnRemaining\":10}]}", 1);
 Check(!privateCooldown.GetDisplayMonsters(1).Single().Seen
@@ -809,6 +829,7 @@ var strengthCases = new (string Value, string Maximum, double? Expected)[]
     ("1801439850948198", "1", null), ("1801439985165926", "1", null)
 };
 var strengthState = new NativeHudState();
+Roster(strengthState, "Trudge", new[] { 1 });
 foreach (var test in strengthCases)
 {
     StrengthEvent(strengthState, "roster", ",\"strength\":" + test.Value + ",\"strengthForceMax\":" + test.Maximum);
