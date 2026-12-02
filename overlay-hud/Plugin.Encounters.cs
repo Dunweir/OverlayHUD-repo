@@ -20,7 +20,6 @@ namespace OverlayHUD
             internal Transform Center, Eyes;
             internal Behaviour Screen;
             internal Transform[] ScreenPoints;
-            internal Dictionary<int, bool> ScreenPlayers;
             internal float ScreenRange;
             internal bool HasVision;
             internal bool PersonalDetectionReveals;
@@ -43,12 +42,12 @@ namespace OverlayHUD
         private static class EncounterFields
         {
             internal static readonly FieldInfo Spawned = Field("EnemyParent", "Spawned");
-            internal static readonly FieldInfo OnScreen = Field("EnemyOnScreen", "OnScreenLocal");
             internal static readonly FieldInfo Avatar = Field("PlayerAvatar", "instance");
             internal static readonly FieldInfo Disabled = Field("PlayerAvatar", "isDisabled");
             internal static readonly FieldInfo Spectating = Field("PlayerAvatar", "spectating");
             internal static readonly int Obstacles = LayerMask.GetMask("Default", "PhysGrabObject", "PhysGrabObjectCart",
                 "PhysGrabObjectHinge", "StaticGrabObject");
+            internal static readonly int AimMask = Obstacles | LayerMask.GetMask("Enemy");
             private static FieldInfo Field(string type, string name) => ResolveGameType(type)?.GetField(name,
                 BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
         }
@@ -65,7 +64,6 @@ namespace OverlayHUD
                 Eyes = ReadMember(vision, "VisionTransform") as Transform, HasVision = vision != null,
                 PersonalDetectionReveals = screen == null || !screen.enabled || enemy.GetComponent("EnemyTick") != null,
                 Screen = screen, ScreenPoints = ReadMember(screen, "points") as Transform[],
-                ScreenPlayers = ReadMember(screen, "OnScreenPlayer") as Dictionary<int, bool>,
                 ScreenRange = ReadMember(screen, "maxDistance") is float range ? range : 0f
             };
             var hidden = enemy.GetComponent("EnemyHidden");
@@ -143,19 +141,32 @@ namespace OverlayHUD
             if (target.HiddenEffects != null)
                 return CanSeeHiddenEffects(target.HiddenEffects, camera, origin, parent);
 
-            bool nativeReady = target.Screen != null && target.Screen.isActiveAndEnabled && target.ScreenPlayers?.Count > 0;
-            bool nativeVisible = nativeReady && EncounterFields.OnScreen?.GetValue(target.Screen) is true;
-            // Use the game's negative result for regular sensors. Duck, Elsa and Tick have AI-specific 3–5 m sensors.
-            if (nativeReady && !nativeVisible && target.ScreenRange >= FallbackSightRange) return false;
-            float range = nativeVisible ? Mathf.Max(target.ScreenRange, FallbackSightRange) : FallbackSightRange;
-            if (nativeVisible && target.ScreenPoints != null && target.ScreenPoints.Length > 0)
+            // EnemyOnScreen is an AI signal sampled on its own timer. Test its authored points
+            // directly so a stale negative (or a not-yet-initialized player list) cannot veto a sighting.
+            var body = target.Body;
+            bool bodyTested = false, eyesTested = target.Eyes == body;
+            float bodyRange = FallbackSightRange;
+            if (target.Screen != null && target.Screen.isActiveAndEnabled)
             {
-                foreach (var point in target.ScreenPoints)
-                    if (point != null && VisiblePoint(camera, origin, point.position, parent, range)) return true;
-                return false;
+                float range = Mathf.Max(FallbackSightRange, target.ScreenRange);
+                if (target.ScreenPoints == null || target.ScreenPoints.Length == 0) bodyRange = range;
+                else foreach (var point in target.ScreenPoints)
+                {
+                    if (point == null) continue;
+                    if (VisiblePoint(camera, origin, point.position, parent, range)) return true;
+                    bodyTested |= point == body;
+                    eyesTested |= point == target.Eyes;
+                }
             }
-            return VisiblePoint(camera, origin, target.Body.position, parent, range)
-                || (target.Eyes != null && target.Eyes != target.Center && VisiblePoint(camera, origin, target.Eyes.position, parent, range));
+            if (!bodyTested && VisiblePoint(camera, origin, body.position, parent, bodyRange)) return true;
+            if (!eyesTested && target.Eyes != null && VisiblePoint(camera, origin, target.Eyes.position, parent, FallbackSightRange)) return true;
+
+            // At arm's length the torso may fill the view while all point samples sit outside it.
+            // Only a direct hit on this enemy counts; nearby enemies across a wall stay concealed.
+            const float reach = 3f;
+            return (body.position - origin).sqrMagnitude <= 36f
+                && Physics.Raycast(origin, camera.transform.forward, out var hit, reach, EncounterFields.AimMask, QueryTriggerInteraction.Ignore)
+                && hit.transform.IsChildOf(parent);
         }
 
         private static bool VisiblePoint(Camera camera, Vector3 origin, Vector3 point, Transform parent, float range)

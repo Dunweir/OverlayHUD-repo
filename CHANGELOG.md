@@ -1,5 +1,10 @@
 # Changelog
 
+## 26.12.1
+
+- Fixed late monster reveals when approaching from behind. The HUD checks visible points from the local camera even when the enemy's on-screen sensor has not updated.
+- Looking directly at a monster’s body within 3 m also counts when its head and center are outside the frame. Walls block this check. Hidden still requires visible footprints or breath.
+
 ## 26.12.0
 
 - OverlayHUD now ships as an in-game Unity HUD only. Game style uses inventory slots, Taxman emoji and animated labels. Item destruction notifications stack in both styles.
