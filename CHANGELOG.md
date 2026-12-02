@@ -2,6 +2,8 @@
 
 ## 26.12.1
 
+- Encounter timestamps now record Pony as `Пони` in Russian and `Pony` in English, even if the localization tables are still loading.
+- Fixed an extra monster card appearing while a Gnome or Banger pack was being identified. In both HUD styles, a fourth Gnome updates the existing card from ×3 to ×4. Separate packs keep their own cards.
 - Fixed late monster reveals when approaching from behind. The HUD checks visible points from the local camera even when the enemy's on-screen sensor has not updated.
 - Looking directly at a monster’s body within 3 m also counts when its head and center are outside the frame. Walls block this check. Hidden still requires visible footprints or breath.
 
