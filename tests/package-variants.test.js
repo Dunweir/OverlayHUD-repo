@@ -91,7 +91,9 @@ test('Native compiles out desktop startup, shutdown, configuration and HTTP clie
   assert.doesNotMatch(native, /\b(?:endpoint|levelEndpoint|HttpClient|HttpWebRequest|WebClient)\b|System\.Net|System\.IO\.Compression|Process\.(?:Start|GetCurrentProcess)|ProcessStartInfo/);
   const awake = method(variants.Native['Plugin.cs'], 'Awake');
   assert.match(awake, /InitializeNativeHud\(\);/);
-  assert.match(awake, /StartCoroutine\(SyncMonsterLocalization\(\)\);/);
+  assert.doesNotMatch(awake, /SyncMonsterLocalization/);
+  assert.match(method(variants.Native['Plugin.cs'], 'HandleGameplayDetected'),
+    /if \(!hudLocalizationStarted\)\s*\{\s*hudLocalizationStarted = true;\s*StartCoroutine\(SyncMonsterLocalization\(\)\);/);
   const destroy = method(variants.Native['Plugin.cs'], 'OnDestroy');
   assert.match(destroy, /DisposeNativeConfig\(\);/);
   assert.match(destroy, /nativeHud\?\.Dispose\(\);/);

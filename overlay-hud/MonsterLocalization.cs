@@ -28,8 +28,9 @@ namespace OverlayHUD
                 Logger.LogWarning("Game localization unavailable; using fallback HUD names. " + ex.Message);
                 yield break;
             }
-            yield return initialization;
-            if (initialization.Status != AsyncOperationStatus.Succeeded)
+            if (initialization.IsValid()) yield return initialization;
+            // These handles belong to the game and can be released while the coroutine yields.
+            if (!initialization.IsValid() || initialization.Status != AsyncOperationStatus.Succeeded)
             {
                 Logger.LogWarning("Game localization initialization failed; using fallback HUD names.");
                 yield break;
@@ -43,10 +44,12 @@ namespace OverlayHUD
                 {
                     if (loaded.Contains(code) || !TryRequestHudTable(code, out var operation)) continue;
                     yield return operation;
-                    if (operation.Status != AsyncOperationStatus.Succeeded || operation.Result == null) continue;
+                    if (!operation.IsValid() || operation.Status != AsyncOperationStatus.Succeeded) continue;
+                    var table = operation.Result;
+                    if (table == null) continue;
                     // The database owns and caches these table handles; do not release them.
                     var entries = new List<KeyValuePair<string, string>>();
-                    foreach (var entry in operation.Result.Values)
+                    foreach (var entry in table.Values)
                         entries.Add(new KeyValuePair<string, string>(entry.Key, entry.Value));
                     if (LocalizedHudNames.SetTable(code.Substring(0, 2), entries)) loaded.Add(code);
                 }
@@ -85,7 +88,7 @@ namespace OverlayHUD
                 var locale = LocalizationSettings.AvailableLocales.GetLocale(code);
                 if (locale == null) return false;
                 operation = LocalizationSettings.StringDatabase.GetTableAsync("HUD", locale);
-                return true;
+                return operation.IsValid();
             }
             catch (Exception ex)
             {

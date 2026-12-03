@@ -18,8 +18,20 @@ namespace UnityEngine.ResourceManagement.AsyncOperations
     public enum AsyncOperationStatus { None, Succeeded, Failed }
     public struct AsyncOperationHandle<T>
     {
-        public AsyncOperationStatus Status;
-        public T Result;
+        private sealed class Lifetime { internal bool Released; }
+        private readonly Lifetime lifetime;
+        private readonly AsyncOperationStatus status;
+        private readonly T result;
+        public AsyncOperationHandle(AsyncOperationStatus status, T result = default)
+        {
+            lifetime = new Lifetime();
+            this.status = status;
+            this.result = result;
+        }
+        public bool IsValid() => lifetime != null && !lifetime.Released;
+        public void Release() => lifetime.Released = true;
+        public AsyncOperationStatus Status => IsValid() ? status : throw new InvalidOperationException("Invalid handle");
+        public T Result => IsValid() ? result : throw new InvalidOperationException("Invalid handle");
     }
 }
 
@@ -56,21 +68,18 @@ namespace UnityEngine.Localization.Settings
             if (Failures.TryGetValue(locale.Code, out int remaining) && remaining > 0)
             {
                 Failures[locale.Code] = remaining - 1;
-                return new AsyncOperationHandle<StringTable> { Status = AsyncOperationStatus.Failed };
+                return new AsyncOperationHandle<StringTable>(AsyncOperationStatus.Failed);
             }
-            return new AsyncOperationHandle<StringTable>
-            {
-                Status = AsyncOperationStatus.Succeeded, Result = Tables.GetValueOrDefault(locale.Code)
-            };
+            return new AsyncOperationHandle<StringTable>(AsyncOperationStatus.Succeeded, Tables.GetValueOrDefault(locale.Code));
         }
     }
     public sealed class LocalizationSettings
     {
-        public static bool ThrowInitialization;
+        public static bool ThrowInitialization, InvalidInitialization;
         public static AsyncOperationStatus InitializationStatus = AsyncOperationStatus.Succeeded;
         public static AsyncOperationHandle<LocalizationSettings> InitializationOperation => ThrowInitialization
             ? throw new InvalidOperationException("Initialization unavailable")
-            : new AsyncOperationHandle<LocalizationSettings> { Status = InitializationStatus };
+            : InvalidInitialization ? default : new AsyncOperationHandle<LocalizationSettings>(InitializationStatus);
         public static Locales AvailableLocales = new();
         public static StringDatabase StringDatabase = new();
         public static Locale SelectedLocale

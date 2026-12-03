@@ -1,4 +1,4 @@
-# OverlayHUD 26.12.1
+# OverlayHUD 26.12.2
 
 **Monster and loot tracker for R.E.P.O. / Трекер монстров и ценностей для R.E.P.O.**
 

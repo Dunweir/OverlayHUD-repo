@@ -25,7 +25,7 @@ using UnityEngine.SceneManagement;
 
 namespace OverlayHUD
 {
-    [BepInPlugin("local.overlay.overlay_hud", "OverlayHUD", "26.12.1")]
+    [BepInPlugin("local.overlay.overlay_hud", "OverlayHUD", "26.12.2")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         private static Plugin instance;
@@ -214,6 +214,7 @@ namespace OverlayHUD
         private string pendingMapValueRefreshReason = "";
         private string lastMapValueFingerprint = "";
         private bool gameplayActive;
+        private bool hudLocalizationStarted;
         private string lastGameUiFingerprint;
 
         private float nextGameUiVisibilityAt;
@@ -397,7 +398,6 @@ namespace OverlayHUD
             }
 #endif
             PatchGameUpdates();
-            StartCoroutine(SyncMonsterLocalization());
         }
 
 #if !NATIVE_ONLY
@@ -1191,6 +1191,11 @@ namespace OverlayHUD
             lastMapValueFingerprint = "";
             mapValueInitial = mapValue;
             gameplayActive = true;
+            if (!hudLocalizationStarted)
+            {
+                hudLocalizationStarted = true;
+                StartCoroutine(SyncMonsterLocalization());
+            }
             inPauseMenu = false;
             lastGameUiFingerprint = null;
             SyncGameUiVisibilityIfChanged();

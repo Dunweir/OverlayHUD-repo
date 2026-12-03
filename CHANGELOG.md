@@ -1,5 +1,9 @@
 # Changelog
 
+## 26.12.2
+
+- Fixed an invalid operation handle exception when the game cannot initialize localization or releases a HUD string table during loading. OverlayHUD now requests translations after the first level is ready and uses fallback names if localization is unavailable.
+
 ## 26.12.1
 
 - Encounter timestamps now record Pony as `Пони` in Russian and `Pony` in English, even if the localization tables are still loading.

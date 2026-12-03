@@ -91,6 +91,7 @@ void ResetRuntime()
 {
     LocalizationSettings.InitializationStatus = AsyncOperationStatus.Succeeded;
     LocalizationSettings.ThrowInitialization = false;
+    LocalizationSettings.InvalidInitialization = false;
     LocalizationSettings.AvailableLocales = new Locales();
     LocalizationSettings.StringDatabase = new StringDatabase();
     foreach (string language in new[] { "en", "ru" })
@@ -164,6 +165,30 @@ foreach (bool throws in new[] { false, true })
 }
 
 ResetRuntime();
+LocalizationSettings.InvalidInitialization = true;
+native = new Plugin(true);
+Check(!native.Sync().MoveNext() && native.Logger.Warnings.Count == 1
+    && LocalizationSettings.StringDatabase.Requests.Count == 0, "Invalid initialization handle was yielded");
+
+ResetRuntime();
+native = new Plugin(true);
+sync = native.Sync();
+Check(sync.MoveNext(), "Expected an initialization handle before release");
+((AsyncOperationHandle<LocalizationSettings>)sync.Current).Release();
+Check(!sync.MoveNext() && native.Logger.Warnings.Count == 1 && LocalizationSettings.StringDatabase.Requests.Count == 0,
+    "Released initialization handle must leave the fallback names available");
+
+ResetRuntime();
+native = new Plugin(true);
+sync = native.Sync();
+Check(sync.MoveNext() && sync.MoveNext(), "Expected an English table handle before release");
+((AsyncOperationHandle<StringTable>)sync.Current).Release();
+Check(Drain(sync).OfType<WaitForSecondsRealtime>().Count() == 1
+    && LocalizationSettings.StringDatabase.Requests.SequenceEqual(new[]{"en-US", "ru-RU", "en-US"})
+    && Plugin.LocalizedHudNames.MonsterName("Gnomes", "ru", true, false) == "Гном",
+    "Released table should allow the other locale to load and retry the affected locale");
+
+ResetRuntime();
 var desktop = new Plugin(false);
 desktop.Responses.Enqueue(Task.FromException<string>(new Exception("Offline")));
 desktop.Responses.Enqueue(Task.FromResult("HTTP failure"));
@@ -218,6 +243,9 @@ Check(gate >= 0 && lookup > gate && tooltips.Substring(gate, lookup - gate).Cont
 Check(tooltips.Contains("tile.Seen && monster.Seen, monster.Unknown") && !tooltips.Contains("state.Monsters"), "Tooltip uses hidden roster instead of displayed snapshot");
 Check(tooltips.Contains("Plugin.LocalizedHudNames.UpgradeName(key, options.Language)"), "Upgrade tooltip not wired to localization cache");
 string plugin = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Plugin.source"));
-Check(plugin.Contains("            StartCoroutine(SyncMonsterLocalization());")
-    && !plugin.Contains("if (!nativeMode) StartCoroutine(SyncMonsterLocalization());"), "Native localization not started");
+int activation = plugin.IndexOf("gameplayActive = true;", StringComparison.Ordinal);
+int syncStart = plugin.IndexOf("StartCoroutine(SyncMonsterLocalization());", StringComparison.Ordinal);
+Check(activation >= 0 && syncStart > activation
+    && plugin.Substring(activation, syncStart - activation).Contains("if (!hudLocalizationStarted)"),
+    "Game localization should first be requested when gameplay is ready");
 Console.WriteLine($"Localization checks passed: {checks} (30 monsters, 12 upgrades, ru/en, fallback, visibility, coroutine and desktop retries).");
