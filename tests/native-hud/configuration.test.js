@@ -13,11 +13,11 @@ const expectedGroups = {
   'Appearance': ['Language', 'Style', 'UseGameUIEffects', 'HideInPauseMenu', 'LegacyIcons'],
   'Controls': ['ToggleOverlayKey'],
   'General': ['Enabled', 'SaveTimestamps'],
-  'Layout': ['Alignment', 'OffsetX', 'OffsetY', 'Scale', 'HorizontalLayout', 'HorizontalColumns', 'Columns', 'MonsterSize', 'UpgradeSize', 'UpgradeRows', 'WrapValueLabels'],
-  'Information': ['ShowLevel', 'ShowTimer', 'ShowMapValue', 'ShowLostValue', 'ShowUpgrades'],
+  'Layout': ['Alignment', 'OffsetX', 'OffsetY', 'Scale', 'HorizontalLayout', 'HorizontalColumns', 'Columns', 'MonsterSize', 'UpgradeSize', 'CosmeticBoxSize', 'UpgradeRows', 'WrapValueLabels'],
+  'Information': ['ShowLevel', 'ShowTimer', 'ShowMapValue', 'ShowLostValue', 'ShowCosmeticBoxes', 'CosmeticBoxLayout', 'ShowUpgrades'],
   'Monsters': ['ShowMonsters', 'ShowHealth', 'ShowRespawnTimer', 'ShowRespawnIndicator', 'ShowStrength', 'ShowMonsterCounts', 'OnlyAliveMonsters', 'FilterUndetectedMonsters'],
   'Effects': ['Animations', 'ShowProximityWaves', 'ShowDamageNumbers', 'ShowDestroyedItemAlerts', 'ShowTooltips'],
-  'Upgrades': [],
+  'Upgrades': ['SortBy', 'SortOrder'],
 };
 
 function compiledSource(nativeOnly) {
@@ -63,6 +63,8 @@ test('native settings use exactly the requested sections and intuitive display o
 
 test('native defaults and acceptable value constraints are preserved', () => {
   const specialDefaults = {
+    SortBy: '"Count"', SortOrder: '"Descending"',
+    CosmeticBoxLayout: '"UnderTimer"', CosmeticBoxSize: '38f',
     ToggleOverlayKey: '"F11"', Style: '"Game"', LegacyIcons: 'false',
     SaveTimestamps: 'false', Language: 'NativeHudLanguage.DefaultLanguage', Alignment: '"Center"', OffsetX: '0f', OffsetY: '50f', Scale: '1f',
     HorizontalColumns: '11', Columns: '4', MonsterSize: '70f', UpgradeSize: '38f', UpgradeRows: '2',
@@ -72,6 +74,9 @@ test('native defaults and acceptable value constraints are preserved', () => {
     assert.equal(binding.value, specialDefaults[binding.key] ?? 'true', binding.key);
   }
   const constraints = [
+    'new AcceptableValueList<string>("Count", "Color")',
+    'new AcceptableValueList<string>("Descending", "Ascending")',
+    'new AcceptableValueList<string>("UnderTimer", "ByRarity")',
     'new AcceptableValueList<string>("ru", "en")',
     'new AcceptableValueList<string>("Game", "Classic")',
     'new AcceptableValueList<string>("Left", "Center", "Right")',
@@ -83,7 +88,20 @@ test('native defaults and acceptable value constraints are preserved', () => {
     'new AcceptableValueRange<int>(1, 2)',
   ];
   for (const constraint of constraints) assert.ok(source.includes(constraint), constraint);
+  assert.doesNotMatch(source, /NextToValue/);
+  assert.match(source, /CosmeticBoxSize = nativeCosmeticBoxSize\.Value/);
+  assert.match(source, /nativeCosmeticBoxSize = BindNativeSetting\([^;]+new AcceptableValueRange<float>\(20f, 64f\)/);
+  const boxes = fs.readFileSync(path.join(__dirname, '../../overlay-hud/NativeHud.CosmeticBoxes.cs'), 'utf8');
+  assert.match(boxes, /options\.CosmeticBoxSize/);
+  assert.doesNotMatch(boxes, /options\.UpgradeSize/);
   assert.equal(source.split('new AcceptableValueRange<int>(1, 24)').length - 1, 2);
+});
+
+test('upgrade sort controls precede visibility toggles and feed the shared HUD options', () => {
+  const sort = bindings.filter(binding => binding.section === 'Upgrades');
+  assert.ok(sort.every(binding => binding.order > 100));
+  assert.match(source, /SortUpgradesByColor = nativeUpgradeSortBy\.Value == "Color"/);
+  assert.match(source, /UpgradesAscending = nativeUpgradeSortOrder\.Value == "Ascending"/);
 });
 
 test('all twelve per-upgrade toggles use the upgrades section with descending order', () => {

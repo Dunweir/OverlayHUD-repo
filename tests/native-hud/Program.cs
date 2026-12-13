@@ -12,6 +12,59 @@ static void Destroyed(NativeHudState target, string player, string item, double 
 LanguageTests.Run();
 
 var defaults = new NativeHudOptions();
+{
+    var config = new NativeHudOptions();
+    var boxes = new NativeCosmeticBoxes(3, 0);
+    Check(config.ShowCosmeticBoxes && config.CosmeticBoxLayout == "UnderTimer" && config.CosmeticBoxSize == 38
+        && boxes.Placement(config) == CosmeticPlacement.Hidden, "Empty box counter should be hidden");
+    boxes.Add(0);
+    boxes.Add(0);
+    boxes.Add(2);
+    Check(boxes.Placement(config) == CosmeticPlacement.UnderTimer && boxes.Total == 3
+        && boxes.Remaining == 3 && boxes.Count(0) == 2 && boxes.Count(2) == 1, "Box totals or grouping incorrect");
+    config.ShowTimer = false;
+    Check(boxes.Placement(config) == CosmeticPlacement.UnderTimer, "Hidden timer must preserve the neutral ratio");
+    config.ShowTimer = true;
+    var delivery = new NativeCosmeticBoxes(2, boxes.Total);
+    delivery.Add(0);
+    delivery.Add(0);
+    Check(delivery.Total == 3 && delivery.Remaining == 2 && delivery.Count(0) == 2
+        && delivery.Count(2) == 0, "Delivered rarity must disappear without decreasing initial total");
+    config.CosmeticBoxLayout = "ByRarity";
+    var all = new NativeCosmeticBoxes(4, 0);
+    for (int i = 0; i < 4; i++) all.Add(i);
+    Check(Enumerable.Range(0, 4).All(i => all.Count(i) == 1) && all.Remaining == 4
+        && all.Placement(config) == CosmeticPlacement.ByRarity, "All four rarities must be counted");
+    config.ShowMonsters = false;
+    Check(all.Placement(config) == CosmeticPlacement.ByRarity, "Hidden monsters must not hide boxes");
+    config.ShowCosmeticBoxes = false;
+    Check(all.Placement(config) == CosmeticPlacement.Hidden, "Counter toggle ignored");
+    var levelState = new NativeHudState { CosmeticBoxes = all };
+    levelState.Apply("level", "{\"level\":2}", 20);
+    Check(levelState.CosmeticBoxes.Total == 0 && levelState.CosmeticBoxes.Remaining == 0,
+        "Box totals leaked between levels");
+}
+Check(!defaults.SortUpgradesByColor && !defaults.UpgradesAscending, "Upgrades must default to descending count");
+{
+    var keys = new[] { "strength", "tumbleLaunch", "range", "sprintSpeed", "tumbleWings", "crouchRest",
+        "extraJump", "tumbleClimb", "health", "stamina", "mapPlayerCount", "deathHeadBattery" };
+    var counts = new[] { 2, 4, 2, 1, 3, 5, 2, 3, 1, 1, 2, 3 };
+    var settings = new NativeHudOptions();
+    void CheckOrder(params int[] expected)
+    {
+        var indices = Enumerable.Range(0, keys.Length).Reverse().ToArray();
+        Array.Sort(indices, (a, b) => settings.CompareUpgrades(keys[a], counts[a], a, keys[b], counts[b], b));
+        Check(indices.SequenceEqual(expected), $"Incorrect upgrade order: {string.Join(",", indices)}");
+    }
+
+    CheckOrder(5, 1, 4, 7, 11, 0, 2, 6, 10, 3, 8, 9);
+    settings.UpgradesAscending = true;
+    CheckOrder(3, 8, 9, 0, 2, 6, 10, 4, 7, 11, 1, 5);
+    settings.SortUpgradesByColor = true;
+    CheckOrder(11, 0, 2, 3, 9, 5, 8, 10, 6, 4, 7, 1);
+    settings.UpgradesAscending = false;
+    CheckOrder(1, 4, 7, 6, 10, 8, 5, 3, 9, 0, 2, 11);
+}
 foreach (bool effects in new[] { false, true })
 {
     var options = new NativeHudOptions { UseGameUIEffects = effects };

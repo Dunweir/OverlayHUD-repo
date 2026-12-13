@@ -285,6 +285,7 @@ namespace OverlayHUD
         {
             if (root != null) UnityEngine.Object.Destroy(root);
             ClearEmojiTextures();
+            if (filteredBoxIcon != null) UnityEngine.Object.Destroy(filteredBoxIcon);
             foreach (var texture in textures.Values) UnityEngine.Object.Destroy(texture);
             textures.Clear();
         }

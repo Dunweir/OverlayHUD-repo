@@ -373,12 +373,12 @@ namespace OverlayHUD
             bool hasEmoji = taxmanEmojis != null && uv.width > 0;
             if (item.Icon == null)
             {
-                item.Icon = Image("CurrencyEmoji", item.Root, 0, 0, 32, 32);
+                item.Icon = Image("CurrencyEmoji", item.Root, 0, 0, GamePriceIconSize, GamePriceIconSize);
                 AddGameShadow(item.Icon);
             }
             item.Icon.enabled = hasEmoji;
             item.Caption.gameObject.SetActive(!hasEmoji);
-            float labelWidth = 32;
+            float labelWidth = GamePriceIconSize;
             if (hasEmoji)
             {
                 item.Icon.texture = taxmanEmojis.spriteSheet;
@@ -389,12 +389,12 @@ namespace OverlayHUD
                 SetHeaderCaption(item.Caption, caption, 22);
                 labelWidth = item.Caption.Measure(caption);
             }
-            const float height = 34;
+            const float height = GamePriceHeight;
             SetHeaderFont(item.Number, robotoBold, headerTimer.Size);
             item.Number.Value = value;
             item.Number.color = loss ? GameLossColor : GamePriceColor;
             float width = StyleText(item.Number, value, ref item.Price, teko, useScanlines: false, compactBold: true);
-            if (hasEmoji) SetHeaderRect(item.Icon.rectTransform, 0, (height - 32) / 2, 32, 32);
+            if (hasEmoji) SetHeaderRect(item.Icon.rectTransform, 0, (height - GamePriceIconSize) / 2, GamePriceIconSize, GamePriceIconSize);
             else SetHeaderRect(item.Caption.rectTransform, 0, 0, labelWidth, height);
             SetHeaderRect(item.Number.rectTransform, labelWidth + 3, 0, width, height);
             item.Root.sizeDelta = new Vector2(labelWidth + 3 + width, height);

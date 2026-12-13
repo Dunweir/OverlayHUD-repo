@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12.3
+
+- Added cosmetic box counters to Game and Classic. By default, the HUD shows remaining and total boxes under the timer. Choose `ByRarity` to show counts in two rows next to map value and losses, aligned like upgrades. Extracted and destroyed boxes drop out of the count.
+- Adjust `ByRarity` counters independently of upgrades with `CosmeticBoxSize` in Layout. The same slider works in Game and Classic.
+- Added live upgrade sorting by count or icon color, in ascending or descending order. The default remains highest count first.
+
 ## 26.12.2
 
 - Fixed an invalid operation handle exception when the game cannot initialize localization or releases a HUD string table during loading. OverlayHUD now requests translations after the first level is ready and uses fallback names if localization is unavailable.

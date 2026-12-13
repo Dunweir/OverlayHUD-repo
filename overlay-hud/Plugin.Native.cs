@@ -31,11 +31,14 @@ namespace OverlayHUD
         private NativeTimestampWriter nativeTimestamps;
         private ConfigEntry<bool> nativeSaveTimestamps;
         private readonly NativeHudState nativeState = new NativeHudState();
-        private ConfigEntry<float> nativeScale, nativeOffsetX, nativeOffsetY, nativeMonsterSize, nativeUpgradeSize;
+        private ConfigEntry<float> nativeScale, nativeOffsetX, nativeOffsetY, nativeMonsterSize, nativeUpgradeSize, nativeCosmeticBoxSize;
         private ConfigEntry<int> nativeColumns, nativeStripColumns, nativeUpgradeRows;
         private ConfigEntry<string> nativeLanguage, nativeAlignment;
+        private ConfigEntry<string> nativeUpgradeSortBy, nativeUpgradeSortOrder;
         private ConfigEntry<bool> nativeHorizontal, nativeEnabled, nativeGameUIEffects;
         private ConfigEntry<bool> nativeLevel, nativeTimer, nativeMapValue, nativeLostValue;
+        private ConfigEntry<bool> nativeCosmeticBoxes;
+        private ConfigEntry<string> nativeCosmeticBoxLayout;
         private ConfigEntry<bool> nativeMonsters, nativeProximityWaves, nativeRespawnIndicator, nativeDestroyedItemAlerts;
         private ConfigEntry<bool> nativeHealth, nativeRespawn, nativeUpgrades, nativeStrength;
         private ConfigEntry<bool> nativeMonsterCounts, nativeDamageNumbers, nativeAnimations;
@@ -88,6 +91,8 @@ namespace OverlayHUD
                 "Monster tile size in HUD pixels before Scale is applied. Applies immediately.", 50, new AcceptableValueRange<float>(32f, 128f));
             nativeUpgradeSize = BindNativeSetting(NativeLayoutSection, "UpgradeSize", 38f,
                 "Player upgrade icon size in HUD pixels before Scale is applied. Applies immediately.", 40, new AcceptableValueRange<float>(20f, 64f));
+            nativeCosmeticBoxSize = BindNativeSetting(NativeLayoutSection, "CosmeticBoxSize", 38f,
+                "Adjust ByRarity counters in both Game and Classic. 38 keeps each style's default proportions. Independent of UpgradeSize. Does not affect UnderTimer. Applies immediately.", 35, new AcceptableValueRange<float>(20f, 64f));
             nativeUpgradeRows = BindNativeSetting(NativeLayoutSection, "UpgradeRows", 2,
                 "Number of rows used to arrange visible player upgrades (1 or 2). Applies immediately.", 30, new AcceptableValueRange<int>(1, 2));
             nativeWrapValueLabels = BindNativeToggle(NativeLayoutSection, "WrapValueLabels", true, "Stack map value above loss in Game style, or put labels above amounts in Classic. Disable for inline display.", 20);
@@ -96,6 +101,11 @@ namespace OverlayHUD
             nativeTimer = BindNativeToggle(NativeInformationSection, "ShowTimer", true, "Show the elapsed level timer.", 90);
             nativeMapValue = BindNativeToggle(NativeInformationSection, "ShowMapValue", true, "Show the value of valuables remaining on the map.", 80);
             nativeLostValue = BindNativeToggle(NativeInformationSection, "ShowLostValue", true, "Show the lost value of valuables.", 70);
+            nativeCosmeticBoxes = BindNativeToggle(NativeInformationSection, "ShowCosmeticBoxes", true,
+                "Show cosmetic boxes still on the level. Hides automatically at zero.", 68);
+            nativeCosmeticBoxLayout = BindNativeSetting(NativeInformationSection, "CosmeticBoxLayout", "UnderTimer",
+                "UnderTimer: remaining/total under the timer or in its place when hidden. ByRarity: two rows beside map value and losses, using the HUD Alignment setting.", 66,
+                new AcceptableValueList<string>("UnderTimer", "ByRarity"));
             nativeUpgrades = BindNativeToggle(NativeInformationSection, "ShowUpgrades", true, "Show player upgrade icons; individual upgrades can also be hidden in Upgrades.", 60);
 
             nativeMonsters = BindNativeToggle(NativeMonstersSection, "ShowMonsters", true, "Show the monster tiles; does not hide the level, timer, values or upgrades.", 100);
@@ -113,6 +123,12 @@ namespace OverlayHUD
             nativeDestroyedItemAlerts = BindNativeToggle(NativeEffectsSection, "ShowDestroyedItemAlerts", true, "Show notifications about destroyed valuables and their last holder.", 70);
             nativeTooltips = BindNativeToggle(NativeEffectsSection, "ShowTooltips", false, "Show monster and upgrade tooltips in Classic style while the game cursor is unlocked. Does not unlock or capture the cursor. Tooltips are disabled while UseGameUIEffects is active.", 50);
 
+            nativeUpgradeSortBy = BindNativeSetting(NativeUpgradesSection, "SortBy", "Count",
+                "Sort upgrades by quantity or group by icon color, then quantity. Applies immediately.", 120,
+                new AcceptableValueList<string>("Count", "Color"));
+            nativeUpgradeSortOrder = BindNativeSetting(NativeUpgradesSection, "SortOrder", "Descending",
+                "Ascending: low to high, brown, orange, yellow, green, blue. Descending reverses both. Applies immediately.", 110,
+                new AcceptableValueList<string>("Descending", "Ascending"));
             BindNativeUpgrade("strength", "Strength");
             BindNativeUpgrade("tumbleLaunch", "Tumble Launch");
             BindNativeUpgrade("range", "Range");
@@ -205,9 +221,12 @@ namespace OverlayHUD
                 OffsetY = nativeOffsetY.Value,
                 MonsterSize = nativeMonsterSize.Value,
                 UpgradeSize = nativeUpgradeSize.Value,
+                CosmeticBoxSize = nativeCosmeticBoxSize.Value,
                 Columns = nativeColumns.Value,
                 HorizontalColumns = nativeStripColumns.Value,
                 UpgradeRows = nativeUpgradeRows.Value,
+                SortUpgradesByColor = nativeUpgradeSortBy.Value == "Color",
+                UpgradesAscending = nativeUpgradeSortOrder.Value == "Ascending",
                 HorizontalLayout = nativeHorizontal.Value,
                 Enabled = nativeEnabled.Value,
                 Language = nativeLanguage.Value,
@@ -216,6 +235,8 @@ namespace OverlayHUD
                 ShowTimer = nativeTimer.Value,
                 ShowMapValue = nativeMapValue.Value,
                 ShowLostValue = nativeLostValue.Value,
+                ShowCosmeticBoxes = nativeCosmeticBoxes.Value,
+                CosmeticBoxLayout = nativeCosmeticBoxLayout.Value,
                 ShowMonsters = nativeMonsters.Value,
                 ShowProximityWaves = nativeProximityWaves.Value,
                 ShowRespawnIndicator = nativeRespawnIndicator.Value,
@@ -250,7 +271,10 @@ namespace OverlayHUD
             // PostVisibility changes Visible directly, bypassing DispatchNative.
             nativeTimestamps?.Tick(Time.realtimeSinceStartup, nativeSaveTimestamps.Value);
             if (nativeHud == null) return;
-            nativeHud.Configure(GetNativeOptions());
+            var options = GetNativeOptions();
+            nativeHud.Configure(options);
+            if (gameplayActive && options.Enabled && options.ShowCosmeticBoxes)
+                RefreshCosmeticBoxes(Time.realtimeSinceStartup);
             nativeHud.Tick(Time.realtimeSinceStartup);
         }
 

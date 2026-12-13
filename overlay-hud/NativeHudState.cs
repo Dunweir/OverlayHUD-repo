@@ -47,6 +47,7 @@ namespace OverlayHUD
         internal readonly Dictionary<int, Monster> Monsters = new Dictionary<int, Monster>();
         internal readonly Dictionary<string, int> Upgrades = new Dictionary<string, int>();
         internal int MapValue, LostValue;
+        internal NativeCosmeticBoxes CosmeticBoxes;
         internal bool HasMapValue;
         internal int Level;
         internal bool Visible, Hidden;
@@ -69,6 +70,7 @@ namespace OverlayHUD
                     Upgrades.Clear();
                     DestroyedItems = new List<DestroyedItemAlert>();
                     MapValue = LostValue = 0;
+                    CosmeticBoxes = default;
                     HasMapValue = false;
                     StartedAt = now;
                     Visible = true;

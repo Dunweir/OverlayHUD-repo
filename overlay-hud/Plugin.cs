@@ -25,7 +25,7 @@ using UnityEngine.SceneManagement;
 
 namespace OverlayHUD
 {
-    [BepInPlugin("local.overlay.overlay_hud", "OverlayHUD", "26.12.2")]
+    [BepInPlugin("local.overlay.overlay_hud", "OverlayHUD", "26.12.3")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         private static Plugin instance;
@@ -322,6 +322,10 @@ namespace OverlayHUD
             MoveConfigEntry(pending, "Debug", "Logging", "Diagnostics", "Logging");
             MoveConfigEntry(pending, "Detection", "RevealMonstersOnEncounter", "Detection", "AlwaysShowMonsters", true);
             MoveConfigEntry(pending, "Detection", "RequireLineOfSight", "Detection", "AlwaysShowMonsters", true);
+            // Keep the header position selected in preview builds.
+            var boxLayout = new ConfigDefinition(NativeInformationSection, "CosmeticBoxLayout");
+            if (pending.TryGetValue(boxLayout, out string layout) && layout == "NextToValue")
+                pending[boxLayout] = "ByRarity";
 #if NATIVE_ONLY
             foreach (var entry in new List<KeyValuePair<ConfigDefinition, string>>(pending))
             {
@@ -1222,6 +1226,8 @@ namespace OverlayHUD
 
         private void ResetMapValue(string reason)
         {
+            nativeState.CosmeticBoxes = default;
+            nextCosmeticBoxRefresh = 0;
             mapValue = 0f;
             mapValueInitial = 0f;
             lostValue = 0f;

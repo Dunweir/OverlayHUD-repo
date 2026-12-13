@@ -1,4 +1,4 @@
-# OverlayHUD 26.12.2
+# OverlayHUD 26.12.3
 
 **Monster and loot tracker for R.E.P.O. / Трекер монстров и ценностей для R.E.P.O.**
 
@@ -58,7 +58,8 @@ New configs select `Game` style and hide the HUD in the pause menu. Change eithe
 
 - **Monster information** — health bars, required grab strength, grouped counts, respawn timers and circular respawn indicators.
 - **Run overview** — current level, elapsed time, remaining valuable value and losses.
-- **Player upgrades** — icons for owned upgrades, with individual visibility controls.
+- **Cosmetic boxes** — in `[Information]`, toggle `ShowCosmeticBoxes` and choose a `CosmeticBoxLayout`. `UnderTimer` (default) shows remaining/total under the timer or in its place when hidden. `ByRarity` arranges counts in two rows beside map value and losses. Rows follow `Alignment`. Adjust their size independently in both styles with `[Layout] CosmeticBoxSize` (20–64, default 38). Extracted and destroyed boxes leave the count. The counter hides at zero.
+- **Player upgrades** — show or hide individual icons. In `[Upgrades]`, set `SortBy` to `Count` (default) or `Color` and `SortOrder` to `Descending` (default) or `Ascending`. Color groups are sorted by quantity within each group.
 - **Visual feedback** — proximity waves, floating damage numbers, animations and destroyed-item notifications showing the last holder. Alerts are enabled by default and work on clients even when the host has no OverlayHUD. Each break appears on its own line for six seconds.
 - **Flexible layout** — horizontal or grid layouts, alignment, offsets, scale, icon sizes, rows and columns.
 - **Russian and English** — localized interface and official game names in tooltips.
@@ -112,7 +113,8 @@ For bug reports, include `BepInEx/LogOutput.log`, your config and a short descri
 
 - **Информация о монстрах** — полоски здоровья, требуемая сила захвата, количество в группе, таймеры и круговые индикаторы респавна.
 - **Состояние забега** — текущий уровень, время прохождения, оставшаяся стоимость ценностей и потери.
-- **Улучшения игрока** — иконки полученных улучшений с отдельными переключателями видимости.
+- **Боксы с косметикой** — в разделе `[Information]` включите `ShowCosmeticBoxes` и выберите `CosmeticBoxLayout`. По умолчанию `UnderTimer` показывает остаток и общее число под таймером. Если таймер скрыт, счётчик занимает его место. `ByRarity` выводит счётчики рядом со стоимостью карты и потерями в два ряда. Выравнивание задаёт `Alignment`. В обоих стилях размер счётчиков регулируется отдельно от апгрейдов через `[Layout] CosmeticBoxSize` (20–64, по умолчанию 38). Сданные и уничтоженные боксы вычитаются из остатка. При нуле счётчик скрывается.
+- **Улучшения игрока** — у каждой иконки свой переключатель видимости. В разделе `[Upgrades]` выберите сортировку `SortBy` по количеству (`Count`, по умолчанию) или цвету иконок (`Color`). Порядок `SortOrder` действует и на группы цветов, и на количество внутри группы. `Descending` — по убыванию (по умолчанию), `Ascending` — по возрастанию.
 - **Визуальные подсказки** — волны близости, всплывающие числа урона, анимации и уведомления об уничтоженных предметах с именем последнего державшего их игрока. Уведомления включены по умолчанию и работают у гостей, даже если у хоста нет OverlayHUD. Каждая поломка появляется отдельной строкой на шесть секунд.
 - **Гибкое расположение** — горизонтальный HUD или сетка, выравнивание, смещения, масштаб, размеры иконок, ряды и колонки.
 - **Русский и английский языки** — локализованный интерфейс и официальные игровые названия в подсказках.

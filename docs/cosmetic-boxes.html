@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OverlayHUD · Боксы с косметикой</title>
+<style>
+@font-face{font-family:HUD;src:url(../assets/fonts/Teko.ttf)}
+@font-face{font-family:Body;src:url(../assets/fonts/Roboto-Regular.ttf)}
+@font-face{font-family:Body;src:url(../assets/fonts/Roboto-Bold.ttf);font-weight:bold}
+*{box-sizing:border-box}
+body{margin:0;background:#101117;color:#f5f4fa;font:16px/1.45 Body,Arial,sans-serif}
+main{width:min(1060px,96%);margin:0 auto;padding:32px 0}
+h1,h2,p{margin:0}
+h1{font-size:clamp(24px,4vw,36px);letter-spacing:-.7px}
+h2{font-size:20px;letter-spacing:-.25px}
+p{color:#bcbcca}
+.brand{font-weight:bold;color:#bc9aff;font-size:13px;letter-spacing:1.9px}
+nav,.controls,fieldset{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+nav{position:sticky;z-index:2;top:0;background:#101117f7;padding:15px 0;justify-content:space-between;border-bottom:1px solid #323440}
+button{color:#d2d3e2;background:#242533;border:1px solid #393949;border-radius:8px;padding:8px 14px;cursor:pointer;font:inherit;font-weight:bold}
+button:hover{border-color:#b69bff}
+button[aria-pressed=true]{color:white;background:#483767;border-color:#9673d9}
+button:disabled{opacity:.55;cursor:default}
+#deliver{color:#24162f;background:#c9adff}
+output{font-size:15px;margin-right:6px;color:#e3d8f6;font-variant-numeric:tabular-nums}
+fieldset{border:0;margin:0;padding:0}
+.sorting{margin:12px 0 0;gap:12px 22px;display:flex;align-items:center;flex-wrap:wrap;color:#bcbcca;font-size:14px}
+.sorting button{padding:5px 9px}
+.box-size{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:#d2d3e2;margin:14px 0}
+.box-size input{accent-color:#c698ff;width:min(240px,55vw)}
+.box-size button{padding:4px 9px}
+article{margin-top:24px}
+.desc{display:flex;align-items:baseline;gap:8px 18px;flex-wrap:wrap;margin-bottom:10px}
+h2 span{color:#bf9cf8;margin-right:10px}
+.desc p{font-size:15px}
+.preview{overflow:hidden;position:relative;background:#110d13;border:1px solid #363344;border-radius:12px;aspect-ratio:1540/340}
+body.classic .preview{aspect-ratio:1540/282}
+.scene{position:relative;transform-origin:top left;width:1540px;height:340px;background:linear-gradient(180deg,#100e14,#18121e 47%,#201927 76%,#13121b);font-family:HUD,sans-serif;color:white}
+.classic .scene{background:#090608}
+.scene .crop:not(.monsters){mix-blend-mode:lighten}
+.scene>*{position:absolute}
+.crop{background-repeat:no-repeat;background-image:url(images/26.12.0/ui-effects-off.png)}
+.classic .crop{background-image:url(images/ui-effects-off.png)}
+.fragment{mask-image:linear-gradient(90deg,transparent,#000 3%,#000 97%,transparent)}
+.monsters{mask-image:linear-gradient(90deg,transparent,black 7%,black 93%,transparent)}
+.upgrades{display:grid;grid-template-columns:repeat(5,1fr);gap:10px 6px}
+.upgrade{display:flex;align-items:center;gap:8px;font-size:44px;font-weight:650;line-height:1;height:50px;width:78px;text-shadow:0 4px 1px #000;white-space:nowrap}
+.upgrade img{object-fit:contain;max-width:41px;height:100%;filter:drop-shadow(0 3px 1px #0007)}
+.upgrade b{transform:translateY(5px);letter-spacing:-1px}
+.classic .upgrade{font-size:39px;border-radius:6px;overflow:hidden;text-shadow:none;background:color-mix(in srgb,currentColor 18%,transparent);height:51px;gap:6px;width:74px}
+.classic .upgrades{gap:9px 5px}
+.box{width:.92em;height:.92em;display:block;flex-shrink:0;filter:drop-shadow(0 3px 1px #000b)}
+.classic .box{filter:none}
+.counter{display:flex;align-items:center;justify-content:center;gap:8px;font:bold 50px/1 HUD;color:#c698ff;text-shadow:0 4px 1px #000}
+.counter b{transform:translateY(.105em);letter-spacing:-.025em}
+.classic .counter{border-radius:8px;padding:4px 10px;background:#a060e633;font-size:45px;text-shadow:none}
+.counter.progress{gap:5px;font-size:34px;background:transparent;padding:0}
+.progress small{color:white;font-size:.88em;font-weight:bold;margin-left:.05em}
+.progress b{letter-spacing:.015em}
+.classic .progress{font-size:35px;gap:4px}
+.classic .progress .box{width:.8em;height:.8em}
+.counter.rarity{font-size:44px;font-weight:650;gap:4px}
+.rarity .box{width:37px;height:37px}
+.classic .rarity .box{width:.8em;height:.8em}
+.classic .rarity{background:color-mix(in srgb,currentColor 16%,transparent);padding:0 10px;font-size:35px;gap:5px}
+footer{margin-top:20px;color:#aaa9bf;font-size:14px}
+@media(max-width:680px){nav{position:static}main{padding-top:18px}button{padding:6px 9px;font-size:14px}.desc{display:block}}
+</style>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true"><symbol id="case" viewBox="0 0 64 64">
+ <rect x="5" y="5" width="54" height="54" rx="8" fill="none" stroke="currentColor" stroke-width="8"/>
+ <rect x="17" y="17" width="30" height="30" fill="currentColor"/>
+</symbol></svg>
+<main>
+<header><div class="brand">OVERLAYHUD &nbsp; / &nbsp; МАКЕТЫ</div>
+<h1>Боксы с косметикой</h1>
+<p>Здесь для сравнения собраны все четыре редкости. В обычной игре на уровне бывает до трёх боксов.</p></header>
+<nav>
+<fieldset aria-label="Стиль" id="style"><button aria-pressed="true">Game</button><button aria-pressed="false">Classic</button></fieldset>
+<div class="controls"><output id="status" aria-live="polite"></output><button id="deliver">Сдать бокс</button><button id="reset">Сбросить</button></div>
+</nav>
+<div class="sorting">
+<fieldset aria-label="Сортировка" id="sort">Апгрейды <button aria-pressed="true">Количество</button><button aria-pressed="false">Цвет</button></fieldset>
+<fieldset aria-label="Порядок" id="direction"><button aria-pressed="true">По убыванию</button><button aria-pressed="false">По возрастанию</button></fieldset>
+<fieldset aria-label="Выравнивание рядов" id="align">Ряды <button aria-pressed="false">Слева</button><button aria-pressed="true">По центру</button><button aria-pressed="false">Справа</button></fieldset>
+</div>
+<article><div class="desc"><h2><span>А</span>Под таймером</h2><p>По умолчанию. Сколько боксов осталось из общего числа на уровне.</p></div><div class="preview"><div class="scene"></div></div></article>
+<article><div class="desc"><h2><span>Б</span>По редкости</h2><p>Сдайте один бокс, чтобы сравнить выравнивание неполного ряда.</p></div>
+<div class="box-size"><label for="box-size">Размер боксов · CosmeticBoxSize</label>
+<input type="range" min="20" max="64" value="38" id="box-size"><output id="size-value" for="box-size">38</output>
+<button id="reset-size">По умолчанию</button></div>
+<div class="preview"><div class="scene"></div></div></article>
+<footer>Макет на основе кадров из игры. Здесь показана схема значка, а в игре оверлей использует текстуру из HUD. Когда боксы заканчиваются, счётчик исчезает.</footer>
+</main>
+<script>
+const $ = s=>document.querySelector(s);
+const rarities=['#11ff00','#009aff','#ff0095','#ff8200'];
+let classic=false, color=false, ascending=false, left=rarities.length, alignment=.5;
+const data=[
+ ['Strength_Upgrade',5,1],['Tumble_Launch_Upgrade',2,4],['Range_Upgrade',3,1],
+ ['Sprint_Speed_Upgrade',2,2],['Tumble_Wings_Upgrade',1,4],['Crouch_Rest_Upgrade',5,2],
+ ['Extra_Jump_Upgrade',1,4],['Tumble_Climb_Upgrade',3,4],['Upgrade_Health_Albedo',6,3],['Stamina_Upgrade',10,2]
+];
+const palette=['#e0b878','#ff9a3d','#ffe05a','#8cdb2e','#58bdff'];
+const scenes=[...document.querySelectorAll('.scene')];
+function place(parent,cls,x,y,w,h){
+ const el=document.createElement('div'); el.className=cls;
+ el.style.cssText='left:'+x+'px;top:'+y+'px;'+(w?'width:'+w+'px;height:'+h+'px;':'');
+ parent.append(el);return el
+}
+function scale(){for(const scene of scenes)scene.style.transform='scale('+scene.parentElement.clientWidth/scene.offsetWidth+')'}
+function draw(scene,variant){
+ scene.replaceChildren();
+ const base=classic?240:250, progress=variant===0&&left>0;
+ const groups=variant===1&&left?rarities.slice(-left):[];
+ const ratio=Number($('#box-size').value)/38;
+ const columns=Math.ceil(groups.length/2), pitch=76*ratio;
+ const extra=columns*pitch;
+ const x=base-extra/2;
+ const height=classic?40:50, step=classic?45:height;
+ const groupHeight=groups.length?(height+(groups.length>1?step:0))*ratio:0;
+ const offset=Math.max(0,Math.ceil((groupHeight-110)/2));
+ const sceneHeight=(classic?282:340)+2*offset;
+ scene.style.height=sceneHeight+'px';
+ scene.parentElement.style.aspectRatio='1540/'+sceneHeight;
+ function crop(cls,x,y,w,h,srcX,srcY){
+  const el=place(scene,'crop '+cls,x,y,w,h);
+  el.style.backgroundPosition=(-srcX)+'px '+(-srcY)+'px';
+ }
+ const cut=classic?158:150, width=classic?1060:1040;
+ crop('monsters',base,cut,width,(classic?282:340)-cut,0,cut);
+ if(progress){
+  if(classic){
+   const pill=place(scene,'level-with-boxes',x+34,53,282,85);
+   Object.assign(pill.style,{background:'#362609',borderRadius:'8px'});
+   crop('',x+46,67,156,55,46,67);
+   place(scene,'',x+208,59,1,73).style.background='#75531b';
+   crop('',x+220,61,86,35,220,75);
+   crop('',x+322,0,308,cut,322,0);
+  }else{
+   crop('fragment',x,0,220,cut,0,0);
+   crop('fragment',x+318,0,222,cut,318,0);
+   crop('',x+220,36,98,57,220,65);
+  }
+  counter('progress',x+(classic?215:221),classic?94:92,left+'<small>/'+rarities.length+'</small>',null,96,classic?32:39);
+ }else crop('fragment',x,0,classic?631:540,cut,0,0);
+ function counter(cls,x,y,value,tint,w,h){
+  const b=place(scene,'counter '+cls,x,y,w,h);
+  if(tint)b.style.color=tint;
+  b.innerHTML='<svg class="box" aria-hidden="true"><use href="#case"/></svg><b>'+value+'</b>';
+  return b;
+ }
+ groups.forEach((t,i)=>{
+  const row=Math.floor(i/columns), count=Math.min(columns,groups.length-row*columns);
+  const column=i%columns+(columns-count)*alignment;
+  const top=(classic?96:92)-groupHeight/2+row*step*ratio;
+  const badge=counter('rarity',x+(classic?638:541)+pitch*column,top,1,t,68,height);
+  badge.style.transformOrigin='top left';
+  badge.style.transform='scale('+ratio+')';
+ });
+ const grid=place(scene,'upgrades',x+(classic?638:555)+extra+(groups.length&&!classic?3:0),classic?40:37);
+ const items=[...data].sort((a,b)=>(ascending?1:-1)*((color?a[2]-b[2]:0)||a[1]-b[1]));
+ for(const [name,n,rank] of items){
+  const el=document.createElement('div');el.className='upgrade';el.style.color=palette[rank];
+  el.innerHTML='<img alt="" src="../overlay-hud/NativeAssets/upgrade-'+name+'.png"><b>'+n+'</b>';
+  grid.append(el);
+ }
+ if(offset)for(const child of scene.children)
+  child.style.top=(parseFloat(child.style.top)+offset*(child.classList.contains('monsters')?2:1))+'px';
+}
+function refresh(){
+ document.body.classList.toggle('classic',classic);
+ $('#status').textContent='Осталось '+left+' из '+rarities.length;
+ $('#deliver').disabled=!left;
+ scenes.forEach(draw);scale();
+}
+for(const [id,change] of [['style',i=>classic=i===1],['sort',i=>color=i===1],['direction',i=>ascending=i===1],['align',i=>alignment=i/2]]){
+ const nodes=[...$('#'+id).querySelectorAll('button')];
+ nodes.forEach((b,i)=>b.onclick=()=>{nodes.forEach(n=>n.setAttribute('aria-pressed',String(n===b)));change(i);refresh()});
+}
+$('#deliver').onclick=()=>{left=Math.max(0,left-1);refresh()};
+$('#reset').onclick=()=>{left=rarities.length;refresh()};
+$('#box-size').oninput=()=>{
+ $('#size-value').textContent=$('#box-size').value;
+ draw(scenes[1],1);scale();
+};
+$('#reset-size').onclick=()=>{$('#box-size').value='38';$('#box-size').oninput()};
+window.addEventListener('resize',scale);refresh();
+</script>
+</html>

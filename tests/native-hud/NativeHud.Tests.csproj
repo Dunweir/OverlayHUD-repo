@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../overlay-hud/NativeHudState.cs" Link="NativeHudState.cs" />
+    <Compile Include="../../overlay-hud/NativeCosmeticBoxes.cs" Link="NativeCosmeticBoxes.cs" />
     <Compile Include="../../overlay-hud/NativeHudLayout.cs" Link="NativeHudLayout.cs" />
     <Compile Include="../../overlay-hud/NativeAlertLayout.cs" Link="NativeAlertLayout.cs" />
     <EmbeddedResource Include="../../overlay-hud/NativeAssets/teko-atlas.json" LogicalName="AlertTekoAtlas.json" />

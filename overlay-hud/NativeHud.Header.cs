@@ -11,7 +11,12 @@ namespace OverlayHUD
 
         private const float HeaderUpgradeGap = 7.22f;
         private const float HeaderPillGap = 10;
+        private const float GamePriceUpgradeGap = 26;
+        private const float GameRarityGap = (HeaderPillGap + GamePriceUpgradeGap) / 2;
         private const float GameLevelTimerWidth = 78;
+        private const float GamePriceHeight = 34, GamePriceIconSize = 32, GamePriceRowGap = 2;
+        private const float ClassicPriceFontSize = 34, ClassicPriceHeight = 63;
+        private const float CompactLevelHeight = 53;
         private RectTransform headerPanel, headerSummaryPanel, headerUpgradePanel;
         private HeaderItem headerLevel, headerMap, headerLoss, currencyGroup;
         private NativeBitmapText headerLevelCaption, headerLevelNumber, headerTimer, headerSlash;
@@ -40,6 +45,7 @@ namespace OverlayHUD
             internal Shadow IconShadow;
             internal string TooltipKey;
             internal int Order, Count;
+            internal float? GapBefore;
             internal Vector2 TargetPosition;
             internal bool Positioned;
             internal float Width => Root.sizeDelta.x * Root.localScale.x;
@@ -58,7 +64,7 @@ namespace OverlayHUD
             headerSummaryPanel = Rect("LevelAndCurrency", headerPanel, 0, 0, 0, 0);
             headerUpgradePanel = Rect("Upgrades", headerPanel, 0, 0, 0, 0);
             Color amber = HeaderColor(255, 178, 0);
-            headerLevel = CreateHeaderPill("Level", headerSummaryPanel, 53, HeaderColor(255, 178, 0, .16f), 6);
+            headerLevel = CreateHeaderPill("Level", headerSummaryPanel, CompactLevelHeight, HeaderColor(255, 178, 0, .16f), 6);
             headerLevelCaption = CreateHeaderText(headerLevel.Root, 28, "LEVEL", amber);
             headerLevelNumber = CreateHeaderText(headerLevel.Root, 48, "0", amber);
             headerTimer = CreateHeaderText(headerLevel.Root, 32, "00:00", HeaderColor(247, 251, 255));
@@ -70,6 +76,7 @@ namespace OverlayHUD
             headerMap = CreateHeaderCurrency("MapValue", "MAP", HeaderColor(45, 190, 115, .16f), HeaderColor(156, 255, 192));
             headerLoss = CreateHeaderCurrency("LostValue", "LOSS", HeaderColor(225, 70, 70, .17f), HeaderColor(255, 154, 154));
             currencyGroup = new HeaderItem { Root = Rect("Currency", headerSummaryPanel, 0, 0, 0, 0) };
+            CreateCosmeticBoxes();
 
             for (int i = 0; i < UpgradeKeys.Length; i++)
             {
@@ -97,6 +104,7 @@ namespace OverlayHUD
         // Returns the monster-grid Y origin, including the gap below the entire header.
         private float RefreshHeader(double now)
         {
+            PrepareCosmeticBoxes();
             float gridWidth = options.ShowMonsters
                 ? Math.Max(0, (horizontal ? stripColumns : columns) * (options.MonsterSize + 10) - 10) : 0;
             // A header without monsters keeps its natural size instead of fitting to a zero-width grid.
@@ -108,6 +116,11 @@ namespace OverlayHUD
                 FitHeaderItem(headerLevel, availableWidth);
                 pills.Add(headerLevel);
             }
+            if (cosmeticPlacement == CosmeticPlacement.UnderTimer && !options.ShowTimer)
+            {
+                FitHeaderItem(boxBadges[0], availableWidth);
+                pills.Add(boxBadges[0]);
+            }
             var amounts = options.GameStyle ? new List<HeaderItem>() : pills;
             RefreshHeaderCurrency(headerMap, state.MapValue, options.ShowMapValue,
                 options.Translate("КАРТА", "MAP"), availableWidth, amounts);
@@ -117,11 +130,17 @@ namespace OverlayHUD
             currencyGroup.Root.gameObject.SetActive(groupVisible);
             if (groupVisible)
             {
-                LayoutHeaderItems(currencyGroup.Root, amounts, availableWidth, options.WrapValueLabels ? 2 : HeaderPillGap,
+                LayoutHeaderItems(currencyGroup.Root, amounts, availableWidth, options.WrapValueLabels ? GamePriceRowGap : HeaderPillGap,
                     options.WrapValueLabels, alignLeft: true);
                 pills.Add(currencyGroup);
             }
             else currencyGroup.Positioned = false;
+            if (cosmeticPlacement == CosmeticPlacement.ByRarity)
+            {
+                LayoutBoxRarities(availableWidth);
+                boxRarityGroup.GapBefore = horizontal && groupVisible ? GameRarityGap : HeaderPillGap;
+                pills.Add(boxRarityGroup);
+            }
             Vector2 summarySize = LayoutHeaderItems(headerSummaryPanel, pills, availableWidth, HeaderPillGap, false);
 
             var upgrades = new List<HeaderItem>();
@@ -156,12 +175,8 @@ namespace OverlayHUD
                 FitHeaderItem(item, availableWidth);
                 upgrades.Add(item);
             }
-            // An explicit definition-order tie break makes List.Sort deterministic.
-            upgrades.Sort((left, right) =>
-            {
-                int byCount = right.Count.CompareTo(left.Count);
-                return byCount != 0 ? byCount : left.Order.CompareTo(right.Order);
-            });
+            upgrades.Sort((left, right) => options.CompareUpgrades(
+                UpgradeKeys[left.Order], left.Count, left.Order, UpgradeKeys[right.Order], right.Count, right.Order));
             Vector2 upgradeSize = LayoutHeaderItems(headerUpgradePanel, upgrades, availableWidth,
                 HeaderUpgradeGap, options.UpgradeRows == 2);
             bool hasSummary = pills.Count > 0;
@@ -172,7 +187,9 @@ namespace OverlayHUD
             float width, height;
             if (horizontal)
             {
-                float gap = hasSummary && hasUpgrades ? (groupVisible ? 26 : HeaderPillGap) : 0;
+                float gap = groupVisible ? GamePriceUpgradeGap : HeaderPillGap;
+                if (cosmeticPlacement == CosmeticPlacement.ByRarity && groupVisible) gap = GameRarityGap;
+                if (!hasSummary || !hasUpgrades) gap = 0;
                 width = summarySize.x + gap + upgradeSize.x;
                 height = Math.Max(summarySize.y, upgradeSize.y);
                 headerSummaryPanel.anchoredPosition = new Vector2(0, -(height - summarySize.y) / 2);
@@ -229,20 +246,23 @@ namespace OverlayHUD
                     SetHeaderRect(headerSlash.rectTransform, width - 4, 7, slashWidth, 60);
                     width += slashWidth;
                     float timerWidth = HeaderTextWidth(headerTimer, timer);
-                    SetHeaderRect(headerTimer.rectTransform, width + 1, 7, timerWidth, 60);
+                    LayoutLevelTimer(width + 1, timerWidth, true);
                     width += timerWidth + 11;
                 }
                 headerLevel.Root.sizeDelta = new Vector2(width, 74);
                 return;
             }
+            bool stackedClassic = !options.GameStyle && options.ShowTimer && cosmeticPlacement == CosmeticPlacement.UnderTimer;
+            float levelHeight = stackedClassic ? ClassicPriceHeight : CompactLevelHeight;
+            float extraHeight = levelHeight - CompactLevelHeight;
             float x = 13;
             if (options.ShowLevel)
             {
                 float captionWidth = HeaderTextWidth(headerLevelCaption, caption);
                 float numberWidth = HeaderTextWidth(headerLevelNumber, level);
-                SetHeaderRect(headerLevelCaption.rectTransform, x, 4, captionWidth, 46);
+                SetHeaderRect(headerLevelCaption.rectTransform, x, 4, captionWidth, 46 + extraHeight);
                 x += captionWidth + 8;
-                SetHeaderRect(headerLevelNumber.rectTransform, x, 4, numberWidth, 46);
+                SetHeaderRect(headerLevelNumber.rectTransform, x, 4, numberWidth, 46 + extraHeight);
                 x += numberWidth;
             }
             if (options.ShowTimer)
@@ -250,21 +270,21 @@ namespace OverlayHUD
                 if (options.ShowLevel)
                 {
                     x += 12;
-                    SetHeaderRect(headerTimerSeparator, x, 4, 1, 46);
+                    SetHeaderRect(headerTimerSeparator, x, 4, 1, 46 + extraHeight);
                     x += 13;
                 }
                 float timerWidth = Math.Max(hours ? 83 : 55, HeaderTextWidth(headerTimer, timer));
-                SetHeaderRect(headerTimer.rectTransform, x, 4, timerWidth, 46);
+                LayoutLevelTimer(x, timerWidth, false, extraHeight / 2);
                 x += timerWidth;
             }
-            headerLevel.Root.sizeDelta = new Vector2(x + 13, 53);
+            headerLevel.Root.sizeDelta = new Vector2(x + 13, levelHeight);
         }
 
         private HeaderItem CreateHeaderCurrency(string name, string caption, Color background, Color foreground)
         {
-            var item = CreateHeaderPill(name, headerSummaryPanel, 63, background, 6);
+            var item = CreateHeaderPill(name, headerSummaryPanel, ClassicPriceHeight, background, 6);
             item.Caption = CreateHeaderText(item.Root, 22, caption, HeaderColor(247, 251, 255, .72f));
-            item.Number = CreateHeaderText(item.Root, 34, "$0", foreground);
+            item.Number = CreateHeaderText(item.Root, ClassicPriceFontSize, "$0", foreground);
             return item;
         }
 
@@ -292,7 +312,7 @@ namespace OverlayHUD
             if (item.Icon != null) item.Icon.enabled = false;
             item.Caption.gameObject.SetActive(true);
             SetHeaderCaption(item.Caption, caption, 22);
-            SetHeaderFont(item.Number, teko, 34);
+            SetHeaderFont(item.Number, teko, ClassicPriceFontSize);
             item.Number.color = item == headerLoss ? HeaderColor(255, 154, 154) : HeaderColor(156, 255, 192);
             item.Number.enabled = true;
             string value = "$" + amount.ToString("N0", CultureInfo.InvariantCulture);
@@ -303,7 +323,7 @@ namespace OverlayHUD
             {
                 float width = Math.Max(captionWidth, numberWidth) + 22;
                 width = Math.Min(190, width);
-                item.Root.sizeDelta = new Vector2(width, 63);
+                item.Root.sizeDelta = new Vector2(width, ClassicPriceHeight);
                 SetHeaderRect(item.Caption.rectTransform, 11, 4, width - 22, 22);
                 SetHeaderRect(item.Number.rectTransform, 11, 26, width - 22, 34);
             }
@@ -364,16 +384,16 @@ namespace OverlayHUD
             return new HeaderItem { Root = rect, Backing = background };
         }
 
-        private static void FitHeaderItem(HeaderItem item, float availableWidth)
+        private static void FitHeaderItem(HeaderItem item, float availableWidth, float preferredScale = 1)
         {
             // A single large value (or a one-column grid) must not overflow even
             // when wrapping cannot help. Never apply requestedScale twice here.
-            float scale = Math.Min(1, availableWidth / Math.Max(1, item.Root.sizeDelta.x));
+            float scale = Math.Min(preferredScale, availableWidth / Math.Max(1, item.Root.sizeDelta.x));
             item.Root.localScale = new Vector3(scale, scale, 1);
         }
 
         private Vector2 LayoutHeaderItems(RectTransform parent, List<HeaderItem> items,
-            float availableWidth, float gap, bool balanced, bool alignLeft = false)
+            float availableWidth, float gap, bool balanced, bool alignLeft = false, float? rowGap = null)
         {
             var rows = new List<HeaderRow>();
             HeaderRow row = null;
@@ -381,15 +401,16 @@ namespace OverlayHUD
             for (int i = 0; i < items.Count; i++)
             {
                 HeaderItem item = items[i];
+                float spacing = item.GapBefore ?? gap;
                 // Preserve the web's ceil(n/2) split; narrow vertical layouts can
                 // wrap either half into additional rows without changing order.
                 if (row == null || (balanced && i == split)
-                    || row.Width + gap + item.Width > availableWidth)
+                    || row.Width + spacing + item.Width > availableWidth)
                 {
                     row = new HeaderRow();
                     rows.Add(row);
                 }
-                if (row.Items.Count > 0) row.Width += gap;
+                if (row.Items.Count > 0) row.Width += spacing;
                 row.Items.Add(item);
                 row.Width += item.Width;
                 row.Height = Math.Max(row.Height, item.Height);
@@ -400,19 +421,20 @@ namespace OverlayHUD
                 width = Math.Max(width, line.Width);
                 height += line.Height;
             }
-            height += Math.Max(0, rows.Count - 1) * gap;
+            height += Math.Max(0, rows.Count - 1) * (rowGap ?? gap);
             float y = 0;
             foreach (HeaderRow line in rows)
             {
                 float x = alignLeft ? 0 : HeaderAlignmentOffset(width, line.Width);
                 foreach (HeaderItem item in line.Items)
                 {
+                    if (item != line.Items[0]) x += item.GapBefore ?? gap;
                     item.TargetPosition = new Vector2(x, -y - (line.Height - item.Height) / 2);
                     if (!item.Positioned || !options.Animations) item.Root.anchoredPosition = item.TargetPosition;
                     item.Positioned = true;
-                    x += item.Width + gap;
+                    x += item.Width;
                 }
-                y += line.Height + gap;
+                y += line.Height + (rowGap ?? gap);
             }
             var size = new Vector2(width, height);
             parent.sizeDelta = size;
@@ -424,6 +446,9 @@ namespace OverlayHUD
             float blend = options.Animations ? 1 - Mathf.Exp(-dt * 18) : 1;
             AnimateHeaderItem(headerLevel, blend);
             AnimateHeaderItem(currencyGroup, blend);
+            AnimateHeaderItem(boxRarityGroup, blend);
+            foreach (var badge in boxBadges)
+                if (badge.Positioned) AnimateHeaderItem(badge, blend);
             AnimateHeaderItem(headerMap, blend);
             AnimateHeaderItem(headerLoss, blend);
             foreach (var item in headerUpgradeItems) AnimateHeaderItem(item, blend);
