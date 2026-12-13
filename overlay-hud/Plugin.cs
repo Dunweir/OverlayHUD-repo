@@ -25,7 +25,7 @@ using UnityEngine.SceneManagement;
 
 namespace OverlayHUD
 {
-    [BepInPlugin("local.overlay.overlay_hud", "OverlayHUD", "26.12.4")]
+    [BepInPlugin("local.overlay.overlay_hud", "OverlayHUD", "26.12.3")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         private static Plugin instance;
