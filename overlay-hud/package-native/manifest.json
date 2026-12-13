@@ -1,9 +1,9 @@
 {
   "name": "OverlayHUD",
   "author": "EgorSalad",
-  "version_number": "26.12.3",
+  "version_number": "26.12.4",
   "website_url": "https://github.com/Dunweir/OverlayHUD-repo",
-  "description": "Monster and loot tracker for R.E.P.O. Track encounters, detection, HP, damage, respawn timers, upgrades and lost valuables. In-game HUD.",
+  "description": "Track monster HP, detection, respawns, upgrades and valuables in R.E.P.O. Press F5 to customize your HUD with live previews and presets.",
   "dependencies": [
     "BepInEx-BepInExPack-5.4.2305"
   ]

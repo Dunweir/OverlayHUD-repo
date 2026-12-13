@@ -25,12 +25,14 @@ namespace OverlayHUD
         private int frames;
         private static Control[] Visible => NativeMenuUI.Buttons.Where(b => b.Rect.activeInHierarchy).ToArray();
 
-        private void Frame(bool toggle = false, bool back = false)
+        private void Frame(KeyCode key = KeyCode.None, bool back = false)
         {
             frames++;
             Time.realtimeSinceStartup += .05f;
             SemiFunc.Back = back;
-            UpdateHudMenu(toggle);
+            Input.Down = key;
+            UpdateHudShortcuts();
+            Input.Down = KeyCode.None;
             TickNativeHud();
             if (hudMenu != null) RefreshHudMenu();
             SemiFunc.Back = false;
@@ -60,6 +62,33 @@ namespace OverlayHUD
             Frame();
         }
 
+        private void TestShortcuts(string path, MenuPage lobby)
+        {
+            Config.Save();
+            string original = File.ReadAllText(path);
+            Check(openMenuKey.Definition.Section == "Controls" && original.Contains("OpenMenuKey = F5"),
+                "The generated config must expose Controls / OpenMenuKey with the F5 default");
+            File.WriteAllText(path, original.Replace("OpenMenuKey = F5", "OpenMenuKey = F8"));
+            Config.Reload();
+            Frame(KeyCode.F5);
+            Check(CurrentPage == lobby, "Old shortcut still opens the editor after a config reload");
+            Frame(KeyCode.F8);
+            Check(hudMenu != null && CurrentPage == hudMenu.Page, "Configured shortcut did not open the editor");
+            Frame(KeyCode.F8);
+            Check(CurrentPage == lobby, "Configured shortcut did not close the editor");
+
+            openMenuKey.Value = "None";
+            Frame(KeyCode.F8);
+            Frame();
+            Check(CurrentPage == lobby && hudMenu == null, "Disabled shortcut opened the editor");
+            openMenuKey.Value = "F11";
+            Frame(KeyCode.F11);
+            Check(nativeEnabled.Value && CurrentPage == lobby, "HUD toggle lost priority on duplicate shortcuts");
+            Frame(KeyCode.F11);
+            Check(!nativeEnabled.Value && CurrentPage == lobby, "HUD toggle did not restore visibility");
+            openMenuKey.Value = "F5";
+        }
+
         internal void TestEditor(string path)
         {
             Config = new ConfigFile(path, false);
@@ -69,14 +98,15 @@ namespace OverlayHUD
             nativeLanguage.Value = "en";
             nativeEnabled.Value = false;
             var lobby = MenuPage.Open(MenuPageIndex.Lobby);
+            TestShortcuts(path, lobby);
             SemiFunc.Typing = true;
-            Frame(toggle: true);
+            Frame(KeyCode.F5);
             SemiFunc.Typing = false;
             MenuPageTwoOptions.instance = true;
-            Frame(toggle: true);
+            Frame(KeyCode.F5);
             MenuPageTwoOptions.instance = false;
             Check(CurrentPage == lobby, "Opened over a text field or dialog");
-            Frame(toggle: true);
+            Frame(KeyCode.F5);
             var editor = CurrentPage;
             Check(editor.underneath == lobby && nativeHud.Suppressed && NativeHud.Preview.Options.Enabled &&
                 !nativeEnabled.Value, "Preview or page stack incorrect");
@@ -150,7 +180,7 @@ namespace OverlayHUD
             Check(!nativeHud.Suppressed && !nativeEnabled.Value, "Master visibility changed");
 
             // Closing with Esc should remember Monsters. A callback from the previous page must not change it.
-            Frame(toggle: true);
+            Frame(KeyCode.F5);
             Check(Visible.Count(b => b.Caption is "Вкл" or "Выкл") == 9, "Esc lost the Monsters tab");
             string unchanged = File.ReadAllText(path);
             foreach (string tab in new[] { "Улучшения", "Информация", "Пресеты", "Эффекты", "Внешний вид", "Монстры", "Раскладка" })
@@ -158,39 +188,39 @@ namespace OverlayHUD
                 Click(tab);
                 var expected = Visible.Select(b => b.Caption).ToArray();
                 if (tab == "Раскладка") Click("Во весь экран");
-                Frame(toggle: true);
+                Frame(KeyCode.F5);
                 Check(CurrentPage == lobby, "F5 did not close the editor");
-                Frame(toggle: true);
+                Frame(KeyCode.F5);
                 Check(Visible.Select(b => b.Caption).SequenceEqual(expected), $"F5 failed to restore {tab}");
             }
             Click("Назад   Esc");
-            Frame(toggle: true);
+            Frame(KeyCode.F5);
             Check(Visible.Any(b => b.Caption == "75%"), "Back button lost the Layout tab");
             ResetHudMenuForLevel();
             Check(hudMenu == null && NativeHud.Preview.Disposed, "Level load left the old editor open");
-            Frame(toggle: true);
+            Frame(KeyCode.F5);
             Check(Visible.Any(b => b.Caption == "Only Level"), "New level did not start on Presets");
             Check(File.ReadAllText(path) == unchanged, "Tab navigation changed the saved configuration");
             Click("Улучшения");
-            Frame(toggle: true);
+            Frame(KeyCode.F5);
             ResetHudMenuForLevel();
 
             foreach (var page in new[] { MenuPageIndex.Escape, MenuPageIndex.Main })
             {
                 var previous = MenuPage.Open(page);
-                Frame(toggle: true);
+                Frame(KeyCode.F5);
                 Check(CurrentPage.underneath == previous, "Wrong parent page");
                 Check(Visible.Any(b => b.Caption == "Only Level"), "Closed editor kept its tab across levels");
                 Check(NativeHud.Preview.Zoom.Factor == 1, "Zoom leaked into a new menu session");
-                Frame(toggle: true);
+                Frame(KeyCode.F5);
                 Check(CurrentPage == previous, "Failed to restore parent");
             }
             MenuManager.instance.current = null;
             GameDirector.instance.currentState = GameDirector.gameState.Load;
-            Frame(toggle: true);
+            Frame(KeyCode.F5);
             Check(!CurrentPage, "Opened while loading");
             GameDirector.instance.currentState = GameDirector.gameState.Main;
-            Frame(toggle: true);
+            Frame(KeyCode.F5);
             Check(CurrentPage && !CurrentPage.underneath, "In-run editor failed");
             MenuManager.instance.current = null;
             Frame();

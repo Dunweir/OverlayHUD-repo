@@ -6,9 +6,10 @@ using UnityEngine;
 
 namespace UnityEngine
 {
-    internal enum KeyCode { None, F5, F11, LeftShift, RightShift }
+    internal enum KeyCode { None, F5, F8, F11, LeftShift, RightShift }
     internal static class Input
     {
+        internal static KeyCode Down;
         internal static bool Shift;
         internal static Vector2 mouseScrollDelta;
         internal static bool Pressed, Held;
@@ -124,6 +125,7 @@ namespace OverlayHUD
     internal record struct KeyboardShortcut(KeyCode MainKey)
     {
         internal static KeyboardShortcut Deserialize(string value) => new(Enum.Parse<KeyCode>(value));
+        internal bool IsDown() => MainKey != KeyCode.None && MainKey == Input.Down;
     }
 
     internal class NativeMenuUI

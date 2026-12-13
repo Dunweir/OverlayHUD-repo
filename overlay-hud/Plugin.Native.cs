@@ -83,7 +83,7 @@ namespace OverlayHUD
                 "Toggle the HUD and save its Enabled setting. Enter a key name or a combination, e.g. F11 or F11 + LeftShift. Enter None to disable.", 100);
             toggleOverlayShortcut = KeyboardShortcut.Deserialize(toggleOverlayKey.Value);
             openMenuKey = BindNativeSetting(NativeControlsSection, "OpenMenuKey", "F5",
-                "Open or close the in-game OverlayHUD editor. Use a key or a combination different from ToggleOverlayKey. None disables the shortcut.", 90);
+                "Open or close OverlayHUD settings. Enter a key (F5) or combination (F8 + LeftShift). None disables this shortcut. ToggleOverlayKey takes priority if both match.", 90);
             openMenuShortcut = KeyboardShortcut.Deserialize(openMenuKey.Value);
             nativeEnabled = BindNativeToggle(NativeGeneralSection, "Enabled", true, "Show the HUD while continuing to track the run.", 100);
             nativeSaveTimestamps = BindNativeSetting(NativeGeneralSection, "SaveTimestamps", false,
@@ -220,6 +220,13 @@ namespace OverlayHUD
             var entry = BindNativeToggle(NativeUpgradesSection, key, true,
                 "Show the " + label + " upgrade when owned and ShowUpgrades is enabled.", 100 - nativeUpgradeVisibility.Count);
             nativeUpgradeVisibility.Add((entry, label, ru));
+        }
+
+        private void UpdateHudShortcuts()
+        {
+            bool toggle = toggleOverlayShortcut.IsDown();
+            if (toggle) nativeEnabled.Value = !nativeEnabled.Value;
+            UpdateHudMenu(!toggle && openMenuShortcut.IsDown());
         }
 
         private void OnNativeSettingChanged(object sender, SettingChangedEventArgs args)

@@ -25,7 +25,7 @@ using UnityEngine.SceneManagement;
 
 namespace OverlayHUD
 {
-    [BepInPlugin("local.overlay.overlay_hud", "OverlayHUD", "26.12.3")]
+    [BepInPlugin("local.overlay.overlay_hud", "OverlayHUD", "26.12.4")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         private static Plugin instance;
@@ -816,12 +816,7 @@ namespace OverlayHUD
 
         private void Update()
         {
-            if (nativeMode)
-            {
-                bool toggle = toggleOverlayShortcut.IsDown();
-                if (toggle) nativeEnabled.Value = !nativeEnabled.Value;
-                UpdateHudMenu(!toggle && openMenuShortcut.IsDown());
-            }
+            if (nativeMode) UpdateHudShortcuts();
             TickNativeHud();
             TickRespawnNetwork();
             if (!gameplayActive) return;
