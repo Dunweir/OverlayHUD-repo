@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>NATIVE_ONLY</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="BepInEx" HintPath="../../overlay-hud/lib/BepInEx.dll" />
+    <Compile Include="../../overlay-hud/Plugin.Native.cs;../../overlay-hud/Plugin.Menu*.cs" />
+    <Compile Include="../../overlay-hud/NativePresetManager.cs;../../overlay-hud/NativeTimestampWriter.cs" />
+    <Compile Include="../../overlay-hud/NativeHudPreview.cs;../../overlay-hud/NativeHudOptions.cs;../../overlay-hud/NativeHudState.cs" />
+    <Compile Include="../../overlay-hud/NativePreviewZoom.cs" />
+    <Compile Include="../../overlay-hud/NativeCosmeticBoxes.cs;../../overlay-hud/NativeHudLanguage.cs;../../overlay-hud/HudNameLocalization.cs" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+</Project>

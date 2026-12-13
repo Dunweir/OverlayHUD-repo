@@ -12,7 +12,7 @@ const bindings = [...source.matchAll(/BindNative(?:Setting|Toggle)\((Native\w+Se
 const expectedGroups = {
   'Presets': ['Preset', 'SaveToSlot'],
   'Appearance': ['Language', 'Style', 'UseGameUIEffects', 'HideInPauseMenu', 'LegacyIcons'],
-  'Controls': ['ToggleOverlayKey'],
+  'Controls': ['ToggleOverlayKey', 'OpenMenuKey'],
   'General': ['Enabled', 'SaveTimestamps'],
   'Layout': ['Alignment', 'AnchorToBottom', 'OffsetX', 'OffsetY', 'Scale', 'HorizontalLayout', 'HorizontalColumns', 'Columns', 'MonsterSize', 'UpgradeSize', 'CosmeticBoxSize', 'UpgradeRows', 'WrapValueLabels'],
   'Information': ['ShowLevel', 'ShowTimer', 'ShowMapValue', 'ShowLostValue', 'ShowCosmeticBoxes', 'CosmeticBoxLayout', 'ShowUpgrades'],
@@ -67,7 +67,7 @@ test('native defaults and acceptable value constraints are preserved', () => {
     Preset: '"Default"', SaveToSlot: '"None"', AnchorToBottom: 'false',
     SortBy: '"Count"', SortOrder: '"Descending"',
     CosmeticBoxLayout: '"UnderTimer"', CosmeticBoxSize: '38f',
-    ToggleOverlayKey: '"F11"', Style: '"Game"', LegacyIcons: 'false',
+    ToggleOverlayKey: '"F11"', OpenMenuKey: '"F5"', Style: '"Game"', LegacyIcons: 'false',
     SaveTimestamps: 'false', Language: 'NativeHudLanguage.DefaultLanguage', Alignment: '"Center"', OffsetX: '0f', OffsetY: '50f', Scale: '1f',
     HorizontalColumns: '11', Columns: '4', MonsterSize: '70f', UpgradeSize: '38f', UpgradeRows: '2',
     OnlyAliveMonsters: 'false', FilterUndetectedMonsters: 'false', ShowTooltips: 'false',
@@ -112,7 +112,14 @@ test('all twelve per-upgrade toggles use the upgrades section with descending or
     'strength', 'tumbleLaunch', 'range', 'sprintSpeed', 'tumbleWings', 'crouchRest',
     'extraJump', 'tumbleClimb', 'health', 'stamina', 'mapPlayerCount', 'deathHeadBattery',
   ]);
-  assert.match(source, /nativeUpgradeVisibility\[key\] = BindNativeToggle\(NativeUpgradesSection, key, true,[\s\S]*?100 - nativeUpgradeVisibility.Count\)/);
+  assert.match(source, /BindNativeToggle\(NativeUpgradesSection, key, true,[\s\S]*?100 - nativeUpgradeVisibility.Count\)/);
+  const upgrades = require('../localization/upgrade-names.json');
+  const labels = [...source.matchAll(/BindNativeUpgrade\("([^"]+)", "([^"]+)", "([^"]+)"\)/g)];
+  assert.equal(labels.length, 12);
+  for (const [, key, en, ru] of labels) {
+    assert.equal(en, upgrades[key].en);
+    assert.equal(ru, upgrades[key].ru);
+  }
 });
 
 test('live updates cover every native section and exclude restart-only renderer selection', () => {

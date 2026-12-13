@@ -12,6 +12,31 @@ static void Destroyed(NativeHudState target, string player, string item, double 
 LanguageTests.Run();
 PresetTests.Run();
 
+{
+    var demo = new NativeHudPreview(10);
+    var hidden = new NativeHudOptions { Enabled = false, Scale = 1.25f, AnchorToBottom = true };
+    var options = hidden.ForPreview();
+    Check(options.Enabled && !hidden.Enabled && options.Scale == 1.25f && options.AnchorToBottom,
+        "Preview changed the master switch or dropped layout settings");
+    var sample = demo.State;
+    var demoTiles = options.GetVisibleMonsters(sample, 10);
+    Check(sample.Visible && sample.Upgrades.Count == 12 && sample.CosmeticBoxes.Remaining == 4 &&
+        sample.HasMapValue && sample.MapValue > 0 && sample.LostValue > 0, "Incomplete preview header");
+    Check(demoTiles.Any(m => m.Seen && m.Count == 3) && demoTiles.Any(m => !m.Seen) &&
+        demoTiles.Any(m => m.Seen && m.RespawnAt > 10), "Missing preview tile variants");
+    var target = sample.Monsters[6];
+    float? initial = target.Health;
+    demo.Advance(12, "ru");
+    Check(target.Health < initial && target.Detection > 0 && sample.DestroyedItems.Single().Item == "Ваза",
+        "Preview did not exercise damage, detection and alerts");
+    demo.Advance(110, "en");
+    Check(sample.Monsters[5].RespawnAt > 110 && sample.DestroyedItems.Last().Item == "Vase",
+        "Preview stopped cycling");
+    var second = new NativeHudPreview(110);
+    Check(second.State.Monsters[6].Health == initial && second.State.DestroyedItems.Count == 0,
+        "Opening a second preview reused the previous sample");
+}
+
 var defaults = new NativeHudOptions();
 {
     var config = new NativeHudOptions();

@@ -23,10 +23,10 @@ namespace OverlayHUD
         private const string NativeMonstersSection = "Monsters";
         private const string NativeEffectsSection = "Effects";
         private const string NativeUpgradesSection = "Upgrades";
-        private ConfigEntry<string> toggleOverlayKey;
+        private ConfigEntry<string> toggleOverlayKey, openMenuKey;
         private ConfigEntry<string> nativePreset, nativeSaveToSlot;
         private NativePresetManager nativePresets;
-        private KeyboardShortcut toggleOverlayShortcut;
+        private KeyboardShortcut toggleOverlayShortcut, openMenuShortcut;
         private ConfigEntry<bool> legacyIcons;
         private ConfigEntry<string> nativeStyle;
         private bool nativeMode;
@@ -46,7 +46,7 @@ namespace OverlayHUD
         private ConfigEntry<bool> nativeHealth, nativeRespawn, nativeUpgrades, nativeStrength;
         private ConfigEntry<bool> nativeMonsterCounts, nativeDamageNumbers, nativeDamageFlash, nativeAnimations;
         private ConfigEntry<bool> nativeOnlyAliveMonsters, nativeFilterUndetectedMonsters, nativeWrapValueLabels, nativeTooltips;
-        private readonly Dictionary<string, ConfigEntry<bool>> nativeUpgradeVisibility = new Dictionary<string, ConfigEntry<bool>>(StringComparer.Ordinal);
+        private readonly List<(ConfigEntry<bool> Entry, string En, string Ru)> nativeUpgradeVisibility = new();
         private NativeHudOptions nativeOptions;
         private volatile bool nativeOptionsDirty = true;
 
@@ -82,6 +82,9 @@ namespace OverlayHUD
             toggleOverlayKey = BindNativeSetting(NativeControlsSection, "ToggleOverlayKey", "F11",
                 "Toggle the HUD and save its Enabled setting. Enter a key name or a combination, e.g. F11 or F11 + LeftShift. Enter None to disable.", 100);
             toggleOverlayShortcut = KeyboardShortcut.Deserialize(toggleOverlayKey.Value);
+            openMenuKey = BindNativeSetting(NativeControlsSection, "OpenMenuKey", "F5",
+                "Open or close the in-game OverlayHUD editor. Use a key or a combination different from ToggleOverlayKey. None disables the shortcut.", 90);
+            openMenuShortcut = KeyboardShortcut.Deserialize(openMenuKey.Value);
             nativeEnabled = BindNativeToggle(NativeGeneralSection, "Enabled", true, "Show the HUD while continuing to track the run.", 100);
             nativeSaveTimestamps = BindNativeSetting(NativeGeneralSection, "SaveTimestamps", false,
                 "Save level start times, map names and seen monster names/counts in BepInEx/plugins/OverlayHUD/timestamps. Disabling finalizes the current line; enabling starts at the next level.", 80);
@@ -145,18 +148,19 @@ namespace OverlayHUD
             nativeUpgradeSortOrder = BindNativeSetting(NativeUpgradesSection, "SortOrder", "Descending",
                 "Ascending: low to high, brown, orange, yellow, green, blue. Descending reverses both. Applies immediately.", 110,
                 new AcceptableValueList<string>("Descending", "Ascending"));
-            BindNativeUpgrade("strength", "Strength");
-            BindNativeUpgrade("tumbleLaunch", "Tumble Launch");
-            BindNativeUpgrade("range", "Range");
-            BindNativeUpgrade("sprintSpeed", "Sprint Speed");
-            BindNativeUpgrade("tumbleWings", "Tumble Wings");
-            BindNativeUpgrade("crouchRest", "Crouch Rest");
-            BindNativeUpgrade("extraJump", "Extra Jump");
-            BindNativeUpgrade("tumbleClimb", "Tumble Climb");
-            BindNativeUpgrade("health", "Health");
-            BindNativeUpgrade("stamina", "Stamina");
-            BindNativeUpgrade("mapPlayerCount", "Map Player Count");
-            BindNativeUpgrade("deathHeadBattery", "Death Head Battery");
+            // The editor is available before the first level loads the HUD string tables.
+            BindNativeUpgrade("strength", "Strength", "Сила");
+            BindNativeUpgrade("tumbleLaunch", "Tumble Launch", "Рывок при кувырке");
+            BindNativeUpgrade("range", "Range", "Дальность");
+            BindNativeUpgrade("sprintSpeed", "Sprint Speed", "Скорость бега");
+            BindNativeUpgrade("tumbleWings", "Tumble Wings", "Крылья при кувырке");
+            BindNativeUpgrade("crouchRest", "Crouch Rest", "Отдых в приседе");
+            BindNativeUpgrade("extraJump", "Extra Jump", "Ещё один прыжок");
+            BindNativeUpgrade("tumbleClimb", "Tumble Climb", "Карабкание при кувырке");
+            BindNativeUpgrade("health", "Health", "Здоровье");
+            BindNativeUpgrade("stamina", "Stamina", "Выносливость");
+            BindNativeUpgrade("mapPlayerCount", "Map Player Count", "Счётчик игроков на карте");
+            BindNativeUpgrade("deathHeadBattery", "Death Head Battery", "Батарея мёртвой головы");
 
             if (nativeMode)
             {
@@ -211,10 +215,11 @@ namespace OverlayHUD
             return BindNativeSetting(section, key, defaultValue, description + " Applies immediately.", order);
         }
 
-        private void BindNativeUpgrade(string key, string label)
+        private void BindNativeUpgrade(string key, string label, string ru)
         {
-            nativeUpgradeVisibility[key] = BindNativeToggle(NativeUpgradesSection, key, true,
+            var entry = BindNativeToggle(NativeUpgradesSection, key, true,
                 "Show the " + label + " upgrade when owned and ShowUpgrades is enabled.", 100 - nativeUpgradeVisibility.Count);
+            nativeUpgradeVisibility.Add((entry, label, ru));
         }
 
         private void OnNativeSettingChanged(object sender, SettingChangedEventArgs args)
@@ -222,6 +227,9 @@ namespace OverlayHUD
             nativePresets?.Changed(args.ChangedSetting);
             if (args.ChangedSetting == toggleOverlayKey)
                 toggleOverlayShortcut = KeyboardShortcut.Deserialize(toggleOverlayKey.Value);
+            if (args.ChangedSetting == openMenuKey)
+                openMenuShortcut = KeyboardShortcut.Deserialize(openMenuKey.Value);
+            menuDirty = true;
             string section = args.ChangedSetting.Definition.Section;
             if (args.ChangedSetting == showDetectionBar || section == NativeAppearanceSection || section == NativeGeneralSection || section == NativeLayoutSection
                 || section == NativeInformationSection || section == NativeMonstersSection
@@ -280,7 +288,7 @@ namespace OverlayHUD
                 UseGameUIEffects = nativeGameUIEffects.Value
             };
             foreach (var upgrade in nativeUpgradeVisibility)
-                if (!upgrade.Value.Value) options.HiddenUpgrades.Add(upgrade.Key);
+                if (!upgrade.Entry.Value) options.HiddenUpgrades.Add(upgrade.Entry.Definition.Key);
             nativeOptions = options;
             return options;
         }
@@ -302,7 +310,7 @@ namespace OverlayHUD
             nativeHud.Configure(options);
             if (gameplayActive && options.Enabled && options.ShowCosmeticBoxes)
                 RefreshCosmeticBoxes(Time.realtimeSinceStartup);
-            nativeHud.Tick(Time.realtimeSinceStartup);
+            nativeHud.Tick(Time.realtimeSinceStartup, hudMenu != null);
         }
 
         private bool DispatchNative(string route, string json)

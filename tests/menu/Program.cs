@@ -1,0 +1,205 @@
+using BepInEx;
+using BepInEx.Configuration;
+using OverlayHUD;
+using UnityEngine;
+using Control = OverlayHUD.NativeMenuUI.Control;
+
+string dir = Directory.CreateTempSubdirectory("overlayhud-editor-").FullName;
+try
+{
+    typeof(Paths).GetProperty("BepInExConfigPath")!.SetValue(null, Path.Combine(dir, "BepInEx.cfg"));
+    typeof(Paths).GetProperty("PluginPath")!.SetValue(null, dir);
+    new Plugin().TestEditor(Path.Combine(dir, "OverlayHUD.cfg"));
+}
+finally { Directory.Delete(dir, true); }
+
+namespace OverlayHUD
+{
+    public sealed partial class Plugin
+    {
+        private static void Check(bool success, string reason)
+        {
+            if (!success) throw new Exception(reason);
+        }
+
+        private int frames;
+        private static Control[] Visible => NativeMenuUI.Buttons.Where(b => b.Rect.activeInHierarchy).ToArray();
+
+        private void Frame(bool toggle = false, bool back = false)
+        {
+            frames++;
+            Time.realtimeSinceStartup += .05f;
+            SemiFunc.Back = back;
+            UpdateHudMenu(toggle);
+            TickNativeHud();
+            if (hudMenu != null) RefreshHudMenu();
+            SemiFunc.Back = false;
+            Input.Pressed = false;
+            Input.mouseScrollDelta = Vector2.zero;
+            if (hudMenu == null) return;
+            var buttons = Visible;
+            foreach (var b in buttons)
+            {
+                Check(!string.IsNullOrEmpty(b.Caption), "Missing button label");
+                Check(b.X >= 4 && b.Y >= 3 && b.X + b.Width <= 716 && b.Y + b.Height <= 402, $"Clipped {b.Caption}");
+                foreach (var other in buttons)
+                    Check(b == other || b.X + b.Width <= other.X || other.X + other.Width <= b.X ||
+                        b.Y + b.Height <= other.Y || other.Y + other.Height <= b.Y, $"Overlap {b.Caption} / {other.Caption}");
+            }
+            Check(nativeState.Monsters.Count == 0 && nativeState.DestroyedItems.Count == 0 && !nativeState.Visible,
+                "Preview leaked into live HUD");
+        }
+
+        private void Click(string caption, int index = 0, bool zoomButton = false)
+        {
+            var matches = Visible.Where(b => b.Caption == caption);
+            if (caption is "+" or "-") matches = matches.Where(b => (b.X < 345) == zoomButton);
+            var button = matches.OrderByDescending(b => b.Y).ElementAtOrDefault(index);
+            Check(button?.Enabled == true, $"Unavailable button {caption} #{index}");
+            button.Click();
+            Frame();
+        }
+
+        internal void TestEditor(string path)
+        {
+            Config = new ConfigFile(path, false);
+            BindPresetControls();
+            showDetectionBar = BindNativeToggle("Detection", "ShowDetectionBar", true, "", 100);
+            InitializeNativeHud();
+            nativeLanguage.Value = "en";
+            nativeEnabled.Value = false;
+            var lobby = MenuPage.Open(MenuPageIndex.Lobby);
+            SemiFunc.Typing = true;
+            Frame(toggle: true);
+            SemiFunc.Typing = false;
+            MenuPageTwoOptions.instance = true;
+            Frame(toggle: true);
+            MenuPageTwoOptions.instance = false;
+            Check(CurrentPage == lobby, "Opened over a text field or dialog");
+            Frame(toggle: true);
+            var editor = CurrentPage;
+            Check(editor.underneath == lobby && nativeHud.Suppressed && NativeHud.Preview.Options.Enabled &&
+                !nativeEnabled.Value, "Preview or page stack incorrect");
+            TestZoom();
+            Click("Only Level");
+            Check(!NativeHud.Preview.Options.ShowMonsters && nativeScale.Value == 1.15f, "Preset not applied live");
+            Click("Save");
+            Click("Default");
+            Click("Save");
+            Frame(back: true);
+            Click("Load");
+            Check(nativeScale.Value == 1.15f && CurrentPage == editor, "Back should cancel overwrite");
+            Click("Legacy");
+            Click("Save");
+            Click("Overwrite?");
+            Click("Default");
+            Click("Load");
+            Check(!NativeHud.Preview.Options.GameStyle && !nativeGameUIEffects.Value, "Overwrite failed");
+            Click("Default");
+
+            string[] english = { "Presets", "Appearance", "Layout", "Information", "Monsters", "Effects", "Upgrades" };
+            foreach (string tab in english) Click(tab);
+            Click("+  Strength");
+            Check(NativeHud.Preview.Options.HiddenUpgrades.Contains("strength"), "Upgrade visibility did not refresh");
+            Click("Count");
+            Click("Descending");
+            Check(nativeUpgradeSortBy.Value == "Color" && nativeUpgradeSortOrder.Value == "Ascending", "Sorting failed");
+            Click("Layout");
+            Click("Strip");
+            Click("+", 3);
+            Check(nativeColumns.Value == 5 && nativeStripColumns.Value == 11, "Changed wrong row length");
+            Click("Grid");
+            Click("-", 3);
+            Check(nativeStripColumns.Value == 10 && nativeColumns.Value == 5, "Grid setting lost");
+            Click("Top");
+            Input.Shift = true;
+            for (int i = 0; i < 4; i++) Click("+", 2);
+            Check(nativeScale.Value == 2, "Scale was not clamped");
+            Click("200%");
+            Input.Shift = false;
+            Check(nativeScale.Value == 1 && nativePreset.Value == "Custom", "Numeric reset failed");
+            nativeScale.Value = .75f;
+            Frame();
+            Check(Visible.Any(b => b.Caption == "75%"), "External edits did not refresh");
+            Click("Full screen");
+            Check(Visible.Length == 1 && NativeHud.Preview.Viewport == null, "Full-screen preview failed");
+            var otherMod = MenuPage.Open(MenuPageIndex.Other, true);
+            Frame(back: true);
+            Check(CurrentPage == otherMod && hudMenu != null, "Stole Back from another mod");
+            UpdateHudMenu(false);
+            otherMod.PageStateSet(MenuPage.PageState.Closing);
+            MenuManager.instance.current = editor;
+            RefreshHudMenu();
+            Check(CurrentPage == editor && Visible.Length == 1, "Back closed two pages in one frame");
+            Frame(back: true);
+            Check(CurrentPage == editor && NativeHud.Preview.Viewport != null, "Back didn't restore editor");
+            Click("Appearance");
+            Click("English");
+            foreach (string tab in new[] { "Пресеты", "Внешний вид", "Раскладка", "Информация", "Монстры", "Эффекты", "Улучшения" })
+                Click(tab);
+            Click("-  Сила");
+            Check(!NativeHud.Preview.Options.HiddenUpgrades.Contains("strength"), "Russian upgrade control failed");
+            Click("Монстры");
+            Click("Вкл", 2);
+            Check(!showDetectionBar.Value, "Detection toggle failed");
+            var stale = Visible.Single(b => b.Caption == "Раскладка");
+            Frame(back: true);
+            Check(CurrentPage == lobby && NativeHud.Preview.Disposed && hudMenu == null, "Failed to return to lobby");
+            stale.Click();
+            Frame();
+            Check(!nativeHud.Suppressed && !nativeEnabled.Value, "Master visibility changed");
+
+            // Closing with Esc should remember Monsters. A callback from the previous page must not change it.
+            Frame(toggle: true);
+            Check(Visible.Count(b => b.Caption is "Вкл" or "Выкл") == 9, "Esc lost the Monsters tab");
+            string unchanged = File.ReadAllText(path);
+            foreach (string tab in new[] { "Улучшения", "Информация", "Пресеты", "Эффекты", "Внешний вид", "Монстры", "Раскладка" })
+            {
+                Click(tab);
+                var expected = Visible.Select(b => b.Caption).ToArray();
+                if (tab == "Раскладка") Click("Во весь экран");
+                Frame(toggle: true);
+                Check(CurrentPage == lobby, "F5 did not close the editor");
+                Frame(toggle: true);
+                Check(Visible.Select(b => b.Caption).SequenceEqual(expected), $"F5 failed to restore {tab}");
+            }
+            Click("Назад   Esc");
+            Frame(toggle: true);
+            Check(Visible.Any(b => b.Caption == "75%"), "Back button lost the Layout tab");
+            ResetHudMenuForLevel();
+            Check(hudMenu == null && NativeHud.Preview.Disposed, "Level load left the old editor open");
+            Frame(toggle: true);
+            Check(Visible.Any(b => b.Caption == "Only Level"), "New level did not start on Presets");
+            Check(File.ReadAllText(path) == unchanged, "Tab navigation changed the saved configuration");
+            Click("Улучшения");
+            Frame(toggle: true);
+            ResetHudMenuForLevel();
+
+            foreach (var page in new[] { MenuPageIndex.Escape, MenuPageIndex.Main })
+            {
+                var previous = MenuPage.Open(page);
+                Frame(toggle: true);
+                Check(CurrentPage.underneath == previous, "Wrong parent page");
+                Check(Visible.Any(b => b.Caption == "Only Level"), "Closed editor kept its tab across levels");
+                Check(NativeHud.Preview.Zoom.Factor == 1, "Zoom leaked into a new menu session");
+                Frame(toggle: true);
+                Check(CurrentPage == previous, "Failed to restore parent");
+            }
+            MenuManager.instance.current = null;
+            GameDirector.instance.currentState = GameDirector.gameState.Load;
+            Frame(toggle: true);
+            Check(!CurrentPage, "Opened while loading");
+            GameDirector.instance.currentState = GameDirector.gameState.Main;
+            Frame(toggle: true);
+            Check(CurrentPage && !CurrentPage.underneath, "In-run editor failed");
+            MenuManager.instance.current = null;
+            Frame();
+            Check(hudMenu == null && NativeHud.Preview.Disposed, "Page loss leaked preview");
+            DisposeNativeConfig();
+            var saved = new ConfigFile(path, false);
+            Check(!saved.Bind("General", "Enabled", true).Value && saved.Bind("Layout", "Scale", 1f).Value == .75f &&
+                saved.Bind("Appearance", "Language", "en").Value == "ru", "Edits not saved to disk");
+            Console.WriteLine($"Menu checks passed across {frames} simulated frames.");
+        }
+    }
+}

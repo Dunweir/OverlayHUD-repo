@@ -238,6 +238,7 @@ namespace OverlayHUD
             private static readonly Type MenuType = ResolveGameType("MenuManager");
             internal static readonly FieldInfo MenuInstance = Find(MenuType, "instance");
             internal static readonly FieldInfo CurrentMenuPage = Find(MenuType, "currentMenuPage");
+            internal static readonly FieldInfo UnderlyingPage = Find(ResolveGameType("MenuPage"), "pageUnderThisPage");
             internal static readonly FieldInfo CurrencyInstance = Find(CurrencyType, "instance");
             internal static readonly FieldInfo UiText = Find(SemiUiType, "uiText");
             internal static readonly FieldInfo ShowTimer = Find(SemiUiType, "showTimer");
@@ -815,7 +816,12 @@ namespace OverlayHUD
 
         private void Update()
         {
-            if (nativeMode && toggleOverlayShortcut.IsDown()) nativeEnabled.Value = !nativeEnabled.Value;
+            if (nativeMode)
+            {
+                bool toggle = toggleOverlayShortcut.IsDown();
+                if (toggle) nativeEnabled.Value = !nativeEnabled.Value;
+                UpdateHudMenu(!toggle && openMenuShortcut.IsDown());
+            }
             TickNativeHud();
             TickRespawnNetwork();
             if (!gameplayActive) return;
@@ -826,6 +832,7 @@ namespace OverlayHUD
 
         private void LateUpdate()
         {
+            if (hudMenu != null) RefreshHudMenu();
             if (!gameplayActive || Time.realtimeSinceStartup < nextGameUiVisibilityAt) return;
             nextGameUiVisibilityAt = Time.realtimeSinceStartup + 0.05f;
             SyncGameUiVisibilityIfChanged();
@@ -1079,6 +1086,7 @@ namespace OverlayHUD
 
         private void OnDestroy()
         {
+            CloseHudMenu();
             DisposeNativeConfig();
             nativeHud?.Dispose();
             StopRespawnNetwork();
@@ -1107,6 +1115,8 @@ namespace OverlayHUD
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
+            // Guests also reload the scene, even when only the host calls ChangeLevel.
+            if (mode == LoadSceneMode.Single) ResetHudMenuForLevel();
             if (!gameplayActive) return;
             if (!IsNonGameplayContext() && (IsRunLevel() || IsRunLevelName(scene.name))) return;
             HandleLevelChanging();
@@ -1213,6 +1223,7 @@ namespace OverlayHUD
 
         private void HandleLevelChanging()
         {
+            CloseHudMenu();
             if (pendingGameplayActivation != null)
             {
                 StopCoroutine(pendingGameplayActivation);

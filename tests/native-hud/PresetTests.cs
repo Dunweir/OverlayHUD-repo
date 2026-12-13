@@ -80,6 +80,7 @@ internal static class PresetTests
             string freshPath = Path.Combine(Directory.CreateDirectory(Path.Combine(folder, "fresh")).FullName, "OverlayHUD.cfg");
             var fresh = new Profile(freshPath);
             Check(fresh.Preset.Value == "Default" && fresh.Warnings.Count == 0, "Fresh installation did not start at Default");
+            Check(!fresh.Manager.HasSlot("Custom1") && !fresh.Manager.HasSlot("Original"), "Empty slot appeared occupied");
             fresh.Pause.Value = false;
             fresh.Preset.Value = "Custom1";
             fresh.Manager.ApplyPending();
@@ -90,6 +91,8 @@ internal static class PresetTests
             fresh.Preset.Value = "Only Level";
             fresh.Manager.ApplyPending();
             fresh = new Profile(freshPath);
+            Check(fresh.Manager.HasSlot("Custom1") && fresh.Manager.HasSlot("Original") &&
+                !fresh.Manager.HasSlot("Custom2"), "Editor slot availability did not survive restart");
             Check(fresh.Preset.Value == "Only Level" && fresh.Scale.Value == 1.15f, "Only Level did not survive restart");
             fresh.CheckVisible("ShowLevel", "ShowTimer");
             fresh.Preset.Value = "Custom1";

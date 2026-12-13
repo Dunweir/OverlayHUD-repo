@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Press **F5** to customize OverlayHUD from the main menu, lobby, pause menu or a run. Changes save automatically. Rebind the shortcut under `Controls → OpenMenuKey`. **F11** still toggles HUD visibility.
+- **F5** reopens the last settings tab used on the current level. The editor returns to **Presets** when a new level loads.
+- Preview the layout with animated sample data, switch to full screen, and use **Esc** to return. The preview works while the HUD is hidden and keeps the current run's data separate.
+- Zoom into the small preview from 1× to 4× with the mouse wheel or the **−** and **+** buttons. Drag to pan and click the multiplier to reset. Zoom leaves HUD scale and presets unchanged.
+- Apply presets and manage three layout slots in the editor. Replacing a saved layout requires confirmation.
+
 ## 26.12.3
 
 - Added four HUD presets. `Default` restores the standard Game layout. `Fair` shows the level, timer, losses, upgrades and monster icons with group counts. `Legacy` uses Classic with the original icons and game UI effects turned off. `Only Level` shows the level and timer at 115% scale.

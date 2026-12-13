@@ -8,6 +8,7 @@
     <Reference Include="BepInEx" HintPath="../../overlay-hud/lib/BepInEx.dll" />
     <Compile Include="../../overlay-hud/NativePresetManager.cs" Link="NativePresetManager.cs" />
     <Compile Include="../../overlay-hud/NativeHudState.cs" Link="NativeHudState.cs" />
+    <Compile Include="../../overlay-hud/NativeHudPreview.cs" Link="NativeHudPreview.cs" />
     <Compile Include="../../overlay-hud/NativeCosmeticBoxes.cs" Link="NativeCosmeticBoxes.cs" />
     <Compile Include="../../overlay-hud/NativeHudLayout.cs" Link="NativeHudLayout.cs" />
     <Compile Include="../../overlay-hud/NativeAlertLayout.cs" Link="NativeAlertLayout.cs" />

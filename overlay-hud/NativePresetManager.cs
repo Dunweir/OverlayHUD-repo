@@ -28,6 +28,8 @@ namespace OverlayHUD
         private string active;
         private bool applying, pending = true;
 
+        internal bool HasSlot(string name) => storage?.Slots.ContainsKey(name) == true;
+
         internal NativePresetManager(ConfigFile config, ConfigEntry<string> preset, ConfigEntry<string> saveToSlot, Action<string> warn)
         {
             this.config = config;

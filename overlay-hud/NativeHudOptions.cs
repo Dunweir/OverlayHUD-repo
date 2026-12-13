@@ -29,6 +29,14 @@ namespace OverlayHUD
 
         internal string Translate(string ru, string en) => Language == "en" ? en : ru;
 
+        internal NativeHudOptions ForPreview()
+        {
+            if (Enabled) return this;
+            var sample = (NativeHudOptions)MemberwiseClone();
+            sample.Enabled = true;
+            return sample;
+        }
+
         // Use the artwork, not the label tint: the map card is green and the battery is brown.
         private static int UpgradeColorRank(string key)
         {

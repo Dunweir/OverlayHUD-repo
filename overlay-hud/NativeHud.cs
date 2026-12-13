@@ -22,23 +22,31 @@ namespace OverlayHUD
         private bool showHealth = true, showRespawn = true, showUpgrades = true, showStrength = true;
         private GameObject root;
         private RectTransform panel;
+        private RectTransform previewViewport;
+        private NativePreviewZoom previewZoom;
         private NativeFontAtlas teko, roboto, robotoBold, robotoRegular;
         private CanvasGroup visibilityGroup;
         private float visibilityAlpha;
         private double displayedLevelStart = double.NaN;
-        private readonly Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>();
+        private readonly Dictionary<string, Texture2D> textures;
+        private readonly bool ownsTextures;
         private readonly Dictionary<int, Tile> tiles = new Dictionary<int, Tile>();
         private float nextRefresh;
 
-        internal NativeHud(NativeHudState state, NativeHudOptions settings, Action<string> log = null)
+        internal NativeHud(NativeHudState state, NativeHudOptions settings, Action<string> log = null, NativeHud assets = null)
         {
             this.state = state;
             logRenderingStatus = log;
+            // The editor closes before the live HUD. Reuse its decoded artwork and
+            // font metrics, keeping all scene objects and animation state separate.
+            ownsTextures = assets == null;
+            textures = assets?.textures ?? new Dictionary<string, Texture2D>();
             try
             {
-                teko = LoadFont("teko");
-                roboto = LoadFont("roboto");
-                robotoBold = LoadFont("roboto-bold");
+                teko = assets?.teko ?? LoadFont("teko");
+                roboto = assets?.roboto ?? LoadFont("roboto");
+                robotoBold = assets?.robotoBold ?? LoadFont("roboto-bold");
+                robotoRegular = assets?.robotoRegular;
                 Configure(settings);
                 layoutWidth = NativeHudLayout.Width(horizontal, horizontal ? stripColumns : columns);
                 root = new GameObject("OverlayHUD.Native", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
@@ -115,6 +123,18 @@ namespace OverlayHUD
             showStrength = options.ShowStrength;
         }
 
+        // The small preview lives on the game's menu page. Full screen uses the
+        // regular HUD canvas, including the player's choice of camera and effects.
+        internal void SetPreviewViewport(RectTransform viewport, NativePreviewZoom zoom)
+        {
+            if (viewport == previewViewport) return;
+            previewViewport = viewport;
+            previewZoom = zoom;
+            var parent = viewport ? viewport : root.transform;
+            panel.SetParent(parent, false);
+            SetGameUIEffectsLayer(panel, parent.gameObject.layer);
+        }
+
         private void FitToScreen()
         {
             int viewportPixelWidth = Mathf.Max(1, Mathf.RoundToInt(Screen.height * HudViewportAspect));
@@ -129,16 +149,32 @@ namespace OverlayHUD
                 NativeHudLayout.ClampX(anchorOffset + offsetX, viewportWidth, layoutWidth),
                 -NativeHudLayout.ClampY(offsetY, viewportHeight, panel.sizeDelta.y, options.AnchorToBottom)
                     + (options.AnchorToBottom ? 18 : -18) * (1 - visibilityAlpha));
-            ApplyGameUIEffects();
+            if (previewViewport)
+            {
+                var frame = ((RectTransform)previewViewport.parent).rect;
+                // In a wide grid, layoutWidth includes unused columns. Focus on the
+                // actual header and tiles, not the empty part of the row.
+                int occupied = Math.Min(tiles.Count, horizontal ? stripColumns : columns);
+                float width = Math.Max(headerPanel.sizeDelta.x, occupied * (options.MonsterSize + 10) - 10);
+                float gap = (layoutWidth - 20 - width) / 2;
+                float centerX = panel.anchoredPosition.x + (options.Alignment == "Left" ? -gap : options.Alignment == "Right" ? gap : 0);
+                float centerY = panel.anchoredPosition.y + (viewportHeight - panel.sizeDelta.y) / 2;
+                previewZoom.Fit(frame.width, frame.height, viewportWidth, viewportHeight,
+                    centerX, centerY, width, panel.sizeDelta.y);
+                previewViewport.sizeDelta = new Vector2(viewportWidth, viewportHeight);
+                previewViewport.localScale = Vector3.one * previewZoom.Scale;
+                previewViewport.anchoredPosition = new Vector2(previewZoom.X, previewZoom.Y);
+            }
+            else ApplyGameUIEffects();
         }
 
-        internal void Tick(float now)
+        internal void Tick(float now, bool suppressed = false)
         {
-            UpdateGameUIEffects();
+            if (!previewViewport) UpdateGameUIEffects();
             UpdateAlerts(now);
             ObserveLoss(now);
             // Game UI suppression and the user's master switch must be immediate.
-            if (state.Hidden || !options.Enabled)
+            if (suppressed || state.Hidden || !options.Enabled)
             {
                 HideTooltips();
                 root.SetActive(false);
@@ -210,7 +246,7 @@ namespace OverlayHUD
             FitToScreen();
             PositionAlerts(now);
             AnimateLoss(now);
-            if (state.Visible) UpdateTooltips(); else HideTooltips();
+            if (state.Visible && !previewViewport) UpdateTooltips(); else HideTooltips();
         }
 
         private Texture2D Icon(string name)
@@ -283,9 +319,11 @@ namespace OverlayHUD
 
         public void Dispose()
         {
+            if (previewViewport && panel != null) UnityEngine.Object.Destroy(panel.gameObject);
             if (root != null) UnityEngine.Object.Destroy(root);
             ClearEmojiTextures();
             if (filteredBoxIcon != null) UnityEngine.Object.Destroy(filteredBoxIcon);
+            if (!ownsTextures) return;
             foreach (var texture in textures.Values) UnityEngine.Object.Destroy(texture);
             textures.Clear();
         }

@@ -71,6 +71,14 @@ The eye bar fills in blue while a monster notices you and glows red while it see
 
 ### Customization
 
+Press **F5** in the main menu, lobby, pause menu or during a run. Pick a preset, save layouts to three slots, change the style and position, or choose individual HUD elements. Edits save automatically. Rebind **F5** under **Controls → OpenMenuKey**. The game keeps running while you edit.
+
+**F5** reopens the last settings tab you used on this level. After a new level loads, the editor opens on **Presets**.
+
+The preview uses sample data even if the HUD is turned off. Choose **Full screen** to check size, placement and effects. Hold **−** or **+** to repeat, or select a number to reset it. **Esc** returns to the editor or the previous page. **F5** closes the editor.
+
+Scroll over a tile or use **−** and **+** above the preview to zoom from 1× to 4×. Drag with the left mouse button to pan. Click the multiplier to reset. Zoom applies only to the small preview and resets when you close the editor.
+
 Settings are grouped by purpose in `BepInEx/config/OverlayHUD.cfg`: detection, general HUD options, layout, information, monsters, effects and individual upgrades.
 
 Native HUD appearance settings can be changed live through **BepInEx Configuration Manager**, if available. Manual file edits require a config reload or game restart.
@@ -127,6 +135,14 @@ For bug reports, include `BepInEx/LogOutput.log`, your config and a short descri
 Полоска с глазом заполняется голубым, пока монстр замечает вас, и светится красным, пока он видит вас или продолжает отслеживать в погоне. Чтобы скрыть её у себя, установите `ShowDetectionBar = false` в секции `[Detection]`.
 
 ### Настройка
+
+Нажмите **F5** в главном меню, лобби, на паузе или во время забега. В редакторе можно выбрать пресет, записать раскладку в один из трёх слотов, изменить стиль, положение и состав HUD. Правки сохраняются автоматически. Переназначить **F5** можно в **Controls → OpenMenuKey**. Игра продолжается, пока открыт редактор.
+
+В пределах одного уровня **F5** возвращает на последнюю открытую вкладку. После загрузки нового уровня редактор снова открывается на вкладке **Пресеты**.
+
+Пример с вымышленными данными доступен даже при выключенном HUD. Нажмите **Во весь экран**, чтобы проверить размер, положение и эффекты. Удерживайте **−** или **+** для повтора или нажмите на число для сброса. **Esc** вернёт к настройкам или на предыдущую страницу. **F5** закроет редактор.
+
+Колёсико над карточкой и кнопки **−** и **+** над примером меняют приближение от 1× до 4×. Перетаскивайте изображение левой кнопкой мыши. Нажмите на число между кнопками, чтобы вернуться к 1×. Приближение действует только в маленьком окне и сбрасывается при закрытии редактора.
 
 Параметры находятся в `BepInEx/config/OverlayHUD.cfg` и сгруппированы по назначению: обнаружение, общие настройки HUD, расположение, информация, монстры, эффекты и отдельные улучшения.
 
