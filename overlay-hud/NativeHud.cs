@@ -127,7 +127,8 @@ namespace OverlayHUD
             float anchorOffset = options.Alignment == "Left" ? -edgeOffset : options.Alignment == "Right" ? edgeOffset : 0;
             panel.anchoredPosition = new Vector2(
                 NativeHudLayout.ClampX(anchorOffset + offsetX, viewportWidth, layoutWidth),
-                -NativeHudLayout.ClampY(offsetY, viewportHeight, panel.sizeDelta.y) - 18 * (1 - visibilityAlpha));
+                -NativeHudLayout.ClampY(offsetY, viewportHeight, panel.sizeDelta.y, options.AnchorToBottom)
+                    + (options.AnchorToBottom ? 18 : -18) * (1 - visibilityAlpha));
             ApplyGameUIEffects();
         }
 
@@ -168,8 +169,7 @@ namespace OverlayHUD
                 }
                 RefreshGameStyleSources(now);
                 float gridY = RefreshHeader(now);
-                var ordered = state.GetDisplayMonsters(now);
-                ordered.RemoveAll(monster => !options.ShouldDisplayMonster(monster));
+                var ordered = options.GetVisibleMonsters(state, now);
                 var displayedIds = new HashSet<int>();
                 foreach (var monster in ordered) displayedIds.Add(monster.Id);
                 foreach (int id in new List<int>(tiles.Keys))
@@ -184,7 +184,7 @@ namespace OverlayHUD
                     rowPitch = Math.Max(rowPitch, options.MonsterSize * 1.55f);
                 if (options.GameStyle)
                 {
-                    float bottom = CardSize + GameDamageOffset(showHealth, true, true, showRespawn);
+                    float bottom = CardSize + GameDamageOffset(showHealth, options.ShowDetectionBar, options.ShowDetectionBar, showRespawn);
                     if (options.ShowDamageNumbers) bottom += GameTileTextSize;
                     rowPitch = Math.Max(rowPitch, (bottom + 6) * options.MonsterSize / CardSize);
                 }

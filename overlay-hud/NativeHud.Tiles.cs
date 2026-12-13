@@ -276,7 +276,8 @@ namespace OverlayHUD
             if (!tile.Icon.enabled) tile.PreviousIcon.enabled = false;
             tile.Glow.enabled = tile.Icon.enabled && tile.Glow.texture != null;
             tile.PreviousGlow.enabled = tile.PreviousIcon.enabled && tile.PreviousGlow.texture != null;
-            if (monster.Seen && tile.Seen && monster.Health.HasValue && tile.Health.HasValue && monster.Health.Value < tile.Health.Value)
+            if ((options.ShowDamageNumbers || options.ShowDamageFlash) && monster.Seen && tile.Seen
+                && monster.Health.HasValue && tile.Health.HasValue && monster.Health.Value < tile.Health.Value)
             {
                 tile.DamagedAt = now;
                 string damage = "-" + Math.Max(1, Math.Ceiling(tile.Health.Value - monster.Health.Value)).ToString(CultureInfo.InvariantCulture) + " HP";
@@ -410,9 +411,9 @@ namespace OverlayHUD
 
         private void AnimateVision(Tile tile, float dt)
         {
-            int progress = tile.Monster.Detection;
+            int progress = options.ShowDetectionBar ? tile.Monster.Detection : 0;
             float targetAlpha = progress > 0 ? 1 : 0;
-            float alpha = options.Animations ? Mathf.MoveTowards(tile.VisionGroup.alpha, targetAlpha, dt / .2f) : targetAlpha;
+            float alpha = options.ShowDetectionBar && options.Animations ? Mathf.MoveTowards(tile.VisionGroup.alpha, targetAlpha, dt / .2f) : targetAlpha;
             tile.VisionGroup.alpha = alpha;
             bool detected = options.GameStyle && progress == 100;
             if (!options.GameStyle || alpha == 0 || (progress > 0 && progress < 100))
@@ -520,7 +521,7 @@ namespace OverlayHUD
         {
             float t = options.Animations ? Mathf.Clamp01(now - tile.DamagedAt) : 1;
             float flash = t < .1f ? t / .1f : t < .48f ? Mathf.Lerp(1, .72f, (t - .1f) / .38f) : .72f * (1 - t) / .52f;
-            tile.Flash.color = new Color(1, .149f, .149f, .46f * flash);
+            tile.Flash.color = options.ShowDamageFlash ? new Color(1, .149f, .149f, .46f * flash) : Color.clear;
             tile.DamageGroup.alpha = !options.ShowDamageNumbers ? 0 : t < .12f ? t / .12f : t < .58f ? 1 : (1 - t) / .42f;
             float scale = t < .12f ? Mathf.Lerp(.82f, 1, t / .12f) : Mathf.Lerp(1, 1.04f, (t - .12f) / .88f);
             float y = -CardSize / 2 + tile.DamageBacking.sizeDelta.y * Mathf.Lerp(.5f, .98f, t);

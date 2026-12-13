@@ -76,7 +76,8 @@ namespace OverlayHUD
             return Math.Max(-limit, Math.Min(offset, limit));
         }
 
-        internal static float ClampY(float offset, float viewportHeight, float panelHeight) =>
-            Math.Max(20, Math.Min(offset, viewportHeight - panelHeight - 20));
+        internal static float ClampY(float offset, float viewportHeight, float panelHeight, bool fromBottom = false) =>
+            Math.Max(20, Math.Min(fromBottom ? viewportHeight - panelHeight - offset : offset,
+                viewportHeight - panelHeight - 20));
     }
 }

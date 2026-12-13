@@ -1,5 +1,12 @@
 # Changelog
 
+## 26.12.4
+
+- Added four HUD presets. `Default` restores the standard Game layout. `Fair` shows the level, timer, losses, upgrades and monster icons with group counts. `Legacy` uses Classic with the original icons and game UI effects turned off. `Only Level` shows the level and timer at 115% scale.
+- Save up to three layouts with `SaveToSlot`. `Custom` recalls your latest manual edits and `Original` restores your layout from before the first preset switch or slot save. Presets leave pause-menu visibility, language, hotkeys and encounter rules unchanged.
+- Added `AnchorToBottom` in Layout to keep the HUD above the bottom edge as it grows. Added `ShowDamageFlash` in Effects to control the red hit flash separately from damage numbers.
+- Fixed a lone monster icon appearing before the rest of the roster at level start in both styles. Early encounters and proximity updates are preserved.
+
 ## 26.12.3
 
 - Added cosmetic box counters to Game and Classic. By default, the HUD shows remaining and total boxes under the timer. Choose `ByRarity` to show counts in two rows next to map value and losses, aligned like upgrades. Extracted and destroyed boxes drop out of the count.

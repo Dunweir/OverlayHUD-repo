@@ -1,4 +1,4 @@
-# OverlayHUD 26.12.3
+# OverlayHUD 26.12.4
 
 **Monster and loot tracker for R.E.P.O. / Трекер монстров и ценностей для R.E.P.O.**
 
@@ -75,6 +75,8 @@ Settings are grouped by purpose in `BepInEx/config/OverlayHUD.cfg`: detection, g
 
 Native HUD appearance settings can be changed live through **BepInEx Configuration Manager**, if available. Manual file edits require a config reload or game restart.
 
+- **Presets** — in **Presets → Preset**, `Fair` shows only the level, timer, losses, upgrades and monster icons with group counts. `Legacy` uses the `Classic` style with original monster icons and game UI effects turned off. `Only Level` shows just the level and timer at 115% scale. Click **Save Changes** in REPOConfig and reopen the menu to see the updated values. `HideInPauseMenu` stays independent.
+- `Original` restores your layout from before the first switch or slot save. Manual layout edits select `Custom`. Use `SaveToSlot` to overwrite `Custom1`–`Custom3` and `Preset` to load a slot.
 - New monster artwork is enabled by default. Set `LegacyIcons = true` in **Appearance** to restore the original icons (`false` by default).
 - Press **F11** to hide or show the HUD. In REPOConfig, open **Controls → ToggleOverlayKey** and enter a key or combination such as `F10 + LeftShift`. Enter `None` to disable.
 - Enable `[Detection] AlwaysShowMonsters` to reveal the roster immediately. On upgrade, the old encounter setting is automatically inverted to preserve your choice.
@@ -130,6 +132,8 @@ For bug reports, include `BepInEx/LogOutput.log`, your config and a short descri
 
 Внешний вид Native HUD можно менять на лету через **BepInEx Configuration Manager**, если он доступен. После ручного редактирования файла требуется перезагрузить конфиг или игру.
 
+- **Пресеты** — в **Presets → Preset** выберите `Fair`, чтобы видеть только уровень, таймер, потери, апгрейды и иконки монстров со счётчиками групп. `Legacy` включает стиль `Classic` с прежними иконками монстров и отключёнными эффектами игрового интерфейса. `Only Level` оставляет уровень и таймер в масштабе 115%. Нажмите **Save Changes** в REPOConfig и откройте меню заново, чтобы увидеть изменённые значения. `HideInPauseMenu` остаётся независимым.
+- `Original` возвращает раскладку до первого переключения или сохранения в слот. При ручных правках раскладки включается `Custom`. Для записи в один из слотов `Custom1`–`Custom3` используйте `SaveToSlot`, для загрузки — `Preset`.
 - В новом конфиге выбран стиль `Game` и включено скрытие HUD в меню паузы. Обе настройки находятся в **Appearance**.
 - Новые иконки монстров включены по умолчанию. Установите `LegacyIcons = true` в **Appearance**, чтобы вернуть прежние (`false` по умолчанию).
 - **F11** скрывает и показывает HUD. В REPOConfig откройте **Controls → ToggleOverlayKey** и введите клавишу или сочетание, например `F10 + LeftShift`. Значение `None` отключает переключение.

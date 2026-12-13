@@ -77,6 +77,14 @@ namespace OverlayHUD
             return true;
         }
         private readonly Dictionary<Component, float> visionExpires = new Dictionary<Component, float>();
+        private static class EncounterFields
+        {
+            internal static readonly System.Reflection.FieldInfo Spawned = typeof(Component).GetField(nameof(Component.Alive));
+        }
+        private static Player LocalEncounterPlayer() => PhotonNetwork.LocalPlayer;
+        private static int ResolveEnemyInstanceId(Component parent) => parent.View.ViewID;
+        private int detectedId;
+        private void RecordPersonalDetection(Component parent, int id) { detectedId = id; }
         private int detection;
         private void SetVisionProgress(Component parent, int percent) { detection = percent; }
         private bool gameplayActive = true;
@@ -107,9 +115,13 @@ namespace OverlayHUD
             Receive(VisionPacket(75), 2);
             Check(plugin.detection == 50, "Accept only valid personal vision from master");
             Receive(VisionPacket(100));
-            Check(plugin.detection == 99, "Legacy full progress is not confirmed sight");
+            Check(plugin.detection == 99 && plugin.detectedId == 0, "Legacy full progress is not confirmed sight");
             Receive(new object[] { VisionProtocol, plugin.respawnSession, 7, 100, PhotonNetwork.Time, true });
-            Check(plugin.detection == 100, "Host confirmed sight stays red");
+            Check(plugin.detection == 100 && plugin.detectedId == 0, "Despawned enemy was revealed");
+            parent.Alive = true;
+            Receive(new object[] { VisionProtocol, plugin.respawnSession, 7, 100, PhotonNetwork.Time, true });
+            Check(plugin.detection == 100 && plugin.detectedId == 7, "Host confirmed sight did not identify a live enemy");
+            parent.Alive = false;
             Receive(VisionPacket(0));
             Check(plugin.detection == 0, "Clear detection on lost sight");
             object[] Packet(double at, float remaining) => new object[] { RespawnProtocol, plugin.respawnSession, at, new object[] { new object[] { 7, false, remaining } } };

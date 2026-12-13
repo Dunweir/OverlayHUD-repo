@@ -10,6 +10,7 @@ static void Destroyed(NativeHudState target, string player, string item, double 
 }
 
 LanguageTests.Run();
+PresetTests.Run();
 
 var defaults = new NativeHudOptions();
 {
@@ -600,6 +601,34 @@ static void Roster(NativeHudState target, string name, IEnumerable<int> ids, int
     {
         monsters = ids.Select(id => new { id, name, tier, unknown }).ToArray()
     }), 0);
+}
+
+foreach (bool gameStyle in new[] { true, false })
+{
+    var hud = new NativeHudOptions { GameStyle = gameStyle };
+    var loading = new NativeHudState();
+    foreach (var (name, count, tier) in new[] { ("Gnomes", 4, 1), ("Bangers", 6, 2), ("Rugrat", 1, 1) })
+    {
+        loading.Apply("level", "{\"level\":1}", 0);
+        loading.Apply("monster-status", Newtonsoft.Json.JsonConvert.SerializeObject(new
+        {
+            statuses = new[] { new { id = 1, name, tier, alive = true, playerClose = true } }
+        }), .1);
+        Check(hud.GetVisibleMonsters(loading, 1).Count == 0, "Early status showed a lone " + name + " tile");
+        loading.Apply("monster-seen", "{\"id\":1}", 1);
+        Check(hud.GetVisibleMonsters(loading, 2).Count == 0 && loading.GetDisplayMonsters(2).Single().Seen,
+            "Early encounter leaked into the grid or was lost for timestamps");
+        var members = Enumerable.Range(1, count).Select(id => new { id, name, tier });
+        var others = Enumerable.Range(11, 10).Select(id => new { id, name = "Trudge", tier = 3 });
+        loading.Apply("roster", Newtonsoft.Json.JsonConvert.SerializeObject(new { monsters = others.Concat(members) }), 3);
+        var visible = hud.GetVisibleMonsters(loading, 3);
+        Check(visible.Count == 11 && visible.Single(m => m.Seen).Count == count && visible.Single(m => m.Seen).PlayerClose,
+            "First roster lost an encounter, proximity or group membership for " + name);
+    }
+    loading.Apply("level", "{\"level\":2}", 4);
+    loading.Apply("roster", "{\"monsters\":[]}", 5);
+    loading.Apply("monster-status", "{\"statuses\":[{\"id\":1,\"name\":\"Trudge\"}]}", 6);
+    Check(hud.GetVisibleMonsters(loading, 6).Single().Name == "Trudge", "Empty roster suppressed a later spawn");
 }
 
 var grouped = new NativeHudState();

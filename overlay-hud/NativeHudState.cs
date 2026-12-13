@@ -49,6 +49,7 @@ namespace OverlayHUD
         internal int MapValue, LostValue;
         internal NativeCosmeticBoxes CosmeticBoxes;
         internal bool HasMapValue;
+        internal bool HasRoster { get; private set; }
         internal int Level;
         internal bool Visible, Hidden;
         internal double StartedAt;
@@ -64,6 +65,7 @@ namespace OverlayHUD
                     double? level = FiniteNumber(data["level"]);
                     if (!level.HasValue || level < 1 || level > int.MaxValue) break;
                     Level = (int)Math.Floor(level.Value);
+                    HasRoster = false;
                     Monsters.Clear();
                     displayGroups.Clear();
                     groupById.Clear();
@@ -100,8 +102,11 @@ namespace OverlayHUD
                 case "roster":
                 case "monster-status":
                     var entries = data[route == "roster" ? "monsters" : "statuses"] as JArray;
-                    if (entries != null)
-                        foreach (JObject entry in entries) Merge(entry, now, false);
+                    if (entries == null) break;
+                    foreach (JObject entry in entries) Merge(entry, now, false);
+                    // Spawn/proximity messages may already carry names and tiers. Only a
+                    // complete roster event (including an empty one) opens the HUD grid.
+                    if (route == "roster") HasRoster = true;
                     break;
             }
         }

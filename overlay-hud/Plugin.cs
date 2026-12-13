@@ -25,7 +25,7 @@ using UnityEngine.SceneManagement;
 
 namespace OverlayHUD
 {
-    [BepInPlugin("local.overlay.overlay_hud", "OverlayHUD", "26.12.3")]
+    [BepInPlugin("local.overlay.overlay_hud", "OverlayHUD", "26.12.4")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         private static Plugin instance;
@@ -370,6 +370,7 @@ namespace OverlayHUD
                 Logger.LogWarning("Could not switch config file: " + error.Message);
             }
             MigrateConfigSections(Config);
+            BindPresetControls();
             foreach (string typeName in new[] { "StatsManager", "PlayerController", "MapToolController", "CurrencyUI", "SemiUI", "GameDirector", "LoadingUI", "RunManager", "LevelGenerator", "SemiFunc", "ValuableObject", "RoundDirector", "PlayerAvatar" })
                 ResolveGameType(typeName);
             KeepPluginObjectAlive();

@@ -8,6 +8,7 @@ namespace OverlayHUD
         internal float Scale = 1, OffsetX = 0, OffsetY = 50, MonsterSize = 70, UpgradeSize = 38;
         internal int Columns = 4, HorizontalColumns = 11, UpgradeRows = 2;
         internal bool HorizontalLayout = true, Enabled = true;
+        internal bool AnchorToBottom = false;
         internal bool ShowLevel = true, ShowTimer = true, ShowMapValue = true, ShowLostValue = true;
         internal bool ShowCosmeticBoxes = true;
         internal const float DefaultCosmeticBoxSize = 38;
@@ -17,7 +18,7 @@ namespace OverlayHUD
         internal bool ShowDestroyedItemAlerts = true, ShowHealth = true, ShowRespawnTimer = true;
         internal bool ShowStrength = true, ShowUpgrades = true, ShowMonsterCounts = true;
         internal bool SortUpgradesByColor, UpgradesAscending;
-        internal bool ShowDamageNumbers = true, Animations = true;
+        internal bool ShowDamageNumbers = true, ShowDamageFlash = true, ShowDetectionBar = true, Animations = true;
         internal bool OnlyAliveMonsters = false, FilterUndetectedMonsters = false;
         internal bool WrapValueLabels = true, ShowTooltips = false;
         internal bool UseGameUIEffects = true;
@@ -50,6 +51,14 @@ namespace OverlayHUD
             // Equal values keep their original definition order in both directions.
             if (result == 0) return leftOrder.CompareTo(rightOrder);
             return UpgradesAscending ? result : -result;
+        }
+
+        internal List<NativeHudState.Monster> GetVisibleMonsters(NativeHudState state, double now)
+        {
+            if (!ShowMonsters || !state.HasRoster) return new List<NativeHudState.Monster>();
+            var visible = state.GetDisplayMonsters(now);
+            visible.RemoveAll(monster => !ShouldDisplayMonster(monster));
+            return visible;
         }
 
         internal bool ShouldDisplayMonster(NativeHudState.Monster monster) => ShowMonsters

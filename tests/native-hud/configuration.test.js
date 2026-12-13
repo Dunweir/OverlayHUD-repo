@@ -10,13 +10,14 @@ const sections = Object.fromEntries([...source.matchAll(/private const string (N
 const bindings = [...source.matchAll(/BindNative(?:Setting|Toggle)\((Native\w+Section), "([^"]+)", ([^,]+),\s*"([^"]*)", (\d+)/g)]
   .map((match) => ({ section: sections[match[1]], key: match[2], value: match[3], description: match[4], order: Number(match[5]) }));
 const expectedGroups = {
+  'Presets': ['Preset', 'SaveToSlot'],
   'Appearance': ['Language', 'Style', 'UseGameUIEffects', 'HideInPauseMenu', 'LegacyIcons'],
   'Controls': ['ToggleOverlayKey'],
   'General': ['Enabled', 'SaveTimestamps'],
-  'Layout': ['Alignment', 'OffsetX', 'OffsetY', 'Scale', 'HorizontalLayout', 'HorizontalColumns', 'Columns', 'MonsterSize', 'UpgradeSize', 'CosmeticBoxSize', 'UpgradeRows', 'WrapValueLabels'],
+  'Layout': ['Alignment', 'AnchorToBottom', 'OffsetX', 'OffsetY', 'Scale', 'HorizontalLayout', 'HorizontalColumns', 'Columns', 'MonsterSize', 'UpgradeSize', 'CosmeticBoxSize', 'UpgradeRows', 'WrapValueLabels'],
   'Information': ['ShowLevel', 'ShowTimer', 'ShowMapValue', 'ShowLostValue', 'ShowCosmeticBoxes', 'CosmeticBoxLayout', 'ShowUpgrades'],
   'Monsters': ['ShowMonsters', 'ShowHealth', 'ShowRespawnTimer', 'ShowRespawnIndicator', 'ShowStrength', 'ShowMonsterCounts', 'OnlyAliveMonsters', 'FilterUndetectedMonsters'],
-  'Effects': ['Animations', 'ShowProximityWaves', 'ShowDamageNumbers', 'ShowDestroyedItemAlerts', 'ShowTooltips'],
+  'Effects': ['Animations', 'ShowProximityWaves', 'ShowDamageNumbers', 'ShowDamageFlash', 'ShowDestroyedItemAlerts', 'ShowTooltips'],
   'Upgrades': ['SortBy', 'SortOrder'],
 };
 
@@ -63,6 +64,7 @@ test('native settings use exactly the requested sections and intuitive display o
 
 test('native defaults and acceptable value constraints are preserved', () => {
   const specialDefaults = {
+    Preset: '"Default"', SaveToSlot: '"None"', AnchorToBottom: 'false',
     SortBy: '"Count"', SortOrder: '"Descending"',
     CosmeticBoxLayout: '"UnderTimer"', CosmeticBoxSize: '38f',
     ToggleOverlayKey: '"F11"', Style: '"Game"', LegacyIcons: 'false',
@@ -74,6 +76,7 @@ test('native defaults and acceptable value constraints are preserved', () => {
     assert.equal(binding.value, specialDefaults[binding.key] ?? 'true', binding.key);
   }
   const constraints = [
+    'new AcceptableValueList<string>("Default", "Fair", "Legacy", "Only Level", "Custom", "Original", "Custom1", "Custom2", "Custom3")',
     'new AcceptableValueList<string>("Count", "Color")',
     'new AcceptableValueList<string>("Descending", "Ascending")',
     'new AcceptableValueList<string>("UnderTimer", "ByRarity")',
@@ -114,7 +117,9 @@ test('all twelve per-upgrade toggles use the upgrades section with descending or
 
 test('live updates cover every native section and exclude restart-only renderer selection', () => {
   const handler = source.slice(source.indexOf('private void OnNativeSettingChanged('), source.indexOf('private NativeHudOptions GetNativeOptions('));
-  assert.deepEqual([...handler.matchAll(/section == (Native\w+Section)/g)].map((match) => sections[match[1]]), Object.keys(expectedGroups).filter((section) => section !== 'Controls'));
+  assert.deepEqual([...handler.matchAll(/section == (Native\w+Section)/g)].map((match) => sections[match[1]]), Object.keys(expectedGroups).filter((section) => !['Presets', 'Controls'].includes(section)));
+  assert.match(handler, /nativePresets\?\.Changed\(args.ChangedSetting\)/);
+  assert.match(source, /private void TickNativeHud\(\)\s*\{\s*nativePresets\?\.ApplyPending\(\)/);
   assert.match(handler, /nativeOptionsDirty = true;/);
   assert.doesNotMatch(handler, /"General"|Renderer/);
   assert.match(source, /Config.SettingChanged -= OnNativeSettingChanged;\s*Config.SettingChanged \+= OnNativeSettingChanged;/);

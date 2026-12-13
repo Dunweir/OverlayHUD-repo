@@ -14,6 +14,7 @@ namespace OverlayHUD
             Native
         }
 #endif
+        private const string NativePresetsSection = "Presets";
         private const string NativeAppearanceSection = "Appearance";
         private const string NativeControlsSection = "Controls";
         private const string NativeGeneralSection = "General";
@@ -23,6 +24,8 @@ namespace OverlayHUD
         private const string NativeEffectsSection = "Effects";
         private const string NativeUpgradesSection = "Upgrades";
         private ConfigEntry<string> toggleOverlayKey;
+        private ConfigEntry<string> nativePreset, nativeSaveToSlot;
+        private NativePresetManager nativePresets;
         private KeyboardShortcut toggleOverlayShortcut;
         private ConfigEntry<bool> legacyIcons;
         private ConfigEntry<string> nativeStyle;
@@ -35,17 +38,27 @@ namespace OverlayHUD
         private ConfigEntry<int> nativeColumns, nativeStripColumns, nativeUpgradeRows;
         private ConfigEntry<string> nativeLanguage, nativeAlignment;
         private ConfigEntry<string> nativeUpgradeSortBy, nativeUpgradeSortOrder;
-        private ConfigEntry<bool> nativeHorizontal, nativeEnabled, nativeGameUIEffects;
+        private ConfigEntry<bool> nativeHorizontal, nativeEnabled, nativeGameUIEffects, nativeAnchorToBottom;
         private ConfigEntry<bool> nativeLevel, nativeTimer, nativeMapValue, nativeLostValue;
         private ConfigEntry<bool> nativeCosmeticBoxes;
         private ConfigEntry<string> nativeCosmeticBoxLayout;
         private ConfigEntry<bool> nativeMonsters, nativeProximityWaves, nativeRespawnIndicator, nativeDestroyedItemAlerts;
         private ConfigEntry<bool> nativeHealth, nativeRespawn, nativeUpgrades, nativeStrength;
-        private ConfigEntry<bool> nativeMonsterCounts, nativeDamageNumbers, nativeAnimations;
+        private ConfigEntry<bool> nativeMonsterCounts, nativeDamageNumbers, nativeDamageFlash, nativeAnimations;
         private ConfigEntry<bool> nativeOnlyAliveMonsters, nativeFilterUndetectedMonsters, nativeWrapValueLabels, nativeTooltips;
         private readonly Dictionary<string, ConfigEntry<bool>> nativeUpgradeVisibility = new Dictionary<string, ConfigEntry<bool>>(StringComparer.Ordinal);
         private NativeHudOptions nativeOptions;
         private volatile bool nativeOptionsDirty = true;
+
+        private void BindPresetControls()
+        {
+            nativePreset = BindNativeSetting(NativePresetsSection, "Preset", "Default",
+                "Fair shows level, timer, losses, upgrades and portraits with group counts. Legacy uses Classic with original icons and no game UI effects. Only Level enlarges the level and timer. Save and reopen to refresh controls. Custom restores your latest edits. Original restores your starting layout. Empty slots copy your current layout.", 100,
+                new AcceptableValueList<string>("Default", "Fair", "Legacy", "Only Level", "Custom", "Original", "Custom1", "Custom2", "Custom3"));
+            nativeSaveToSlot = BindNativeSetting(NativePresetsSection, "SaveToSlot", "None",
+                "Save the current layout to a slot, replacing its previous contents. Resets to None after saving. Load saved slots using Preset.", 90,
+                new AcceptableValueList<string>("None", "Custom1", "Custom2", "Custom3"));
+        }
 
         private void InitializeNativeHud()
         {
@@ -75,10 +88,12 @@ namespace OverlayHUD
 
             nativeAlignment = BindNativeSetting(NativeLayoutSection, "Alignment", "Center",
                 "Horizontal screen alignment of the HUD: Left, Center or Right. OffsetX shifts it from this anchor. Applies immediately.", 120, new AcceptableValueList<string>("Left", "Center", "Right"));
+            nativeAnchorToBottom = BindNativeToggle(NativeLayoutSection, "AnchorToBottom", false,
+                "Measure OffsetY from the bottom edge and let the HUD grow upward.", 115);
             nativeOffsetX = BindNativeSetting(NativeLayoutSection, "OffsetX", 0f,
                 "Horizontal offset from the selected Alignment in scaled HUD pixels; positive moves right. Applies immediately.", 110, new AcceptableValueRange<float>(-1920f, 1920f));
             nativeOffsetY = BindNativeSetting(NativeLayoutSection, "OffsetY", 50f,
-                "Distance from screen top in scaled HUD pixels. Applies immediately.", 100, new AcceptableValueRange<float>(0f, 1080f));
+                "Distance from the top or bottom edge in scaled HUD pixels. Applies immediately.", 100, new AcceptableValueRange<float>(0f, 1080f));
             nativeScale = BindNativeSetting(NativeLayoutSection, "Scale", 1f,
                 "HUD scale relative to 1080p. Applies immediately.", 90, new AcceptableValueRange<float>(0.5f, 2f));
             nativeHorizontal = BindNativeToggle(NativeLayoutSection, "HorizontalLayout", true,
@@ -120,6 +135,7 @@ namespace OverlayHUD
             nativeAnimations = BindNativeToggle(NativeEffectsSection, "Animations", true, "Animate HUD transitions and effects. False also disables waves, damage flashes and floating damage numbers; numeric timers still update.", 100);
             nativeProximityWaves = BindNativeToggle(NativeEffectsSection, "ShowProximityWaves", true, "Show proximity waves around nearby monster tiles.", 90);
             nativeDamageNumbers = BindNativeToggle(NativeEffectsSection, "ShowDamageNumbers", true, "Show floating monster damage numbers.", 80);
+            nativeDamageFlash = BindNativeToggle(NativeEffectsSection, "ShowDamageFlash", true, "Flash a monster portrait red when it takes damage.", 75);
             nativeDestroyedItemAlerts = BindNativeToggle(NativeEffectsSection, "ShowDestroyedItemAlerts", true, "Show notifications about destroyed valuables and their last holder.", 70);
             nativeTooltips = BindNativeToggle(NativeEffectsSection, "ShowTooltips", false, "Show monster and upgrade tooltips in Classic style while the game cursor is unlocked. Does not unlock or capture the cursor. Tooltips are disabled while UseGameUIEffects is active.", 50);
 
@@ -142,6 +158,11 @@ namespace OverlayHUD
             BindNativeUpgrade("mapPlayerCount", "Map Player Count");
             BindNativeUpgrade("deathHeadBattery", "Death Head Battery");
 
+            if (nativeMode)
+            {
+                nativePresets = new NativePresetManager(Config, nativePreset, nativeSaveToSlot, message => Logger.LogWarning(message));
+                nativePresets.ApplyPending();
+            }
             Config.SettingChanged -= OnNativeSettingChanged;
             Config.SettingChanged += OnNativeSettingChanged;
             nativeOptionsDirty = true;
@@ -198,10 +219,11 @@ namespace OverlayHUD
 
         private void OnNativeSettingChanged(object sender, SettingChangedEventArgs args)
         {
+            nativePresets?.Changed(args.ChangedSetting);
             if (args.ChangedSetting == toggleOverlayKey)
                 toggleOverlayShortcut = KeyboardShortcut.Deserialize(toggleOverlayKey.Value);
             string section = args.ChangedSetting.Definition.Section;
-            if (section == NativeAppearanceSection || section == NativeGeneralSection || section == NativeLayoutSection
+            if (args.ChangedSetting == showDetectionBar || section == NativeAppearanceSection || section == NativeGeneralSection || section == NativeLayoutSection
                 || section == NativeInformationSection || section == NativeMonstersSection
                 || section == NativeEffectsSection || section == NativeUpgradesSection)
                 nativeOptionsDirty = true;
@@ -231,6 +253,7 @@ namespace OverlayHUD
                 Enabled = nativeEnabled.Value,
                 Language = nativeLanguage.Value,
                 Alignment = nativeAlignment.Value,
+                AnchorToBottom = nativeAnchorToBottom.Value,
                 ShowLevel = nativeLevel.Value,
                 ShowTimer = nativeTimer.Value,
                 ShowMapValue = nativeMapValue.Value,
@@ -242,11 +265,13 @@ namespace OverlayHUD
                 ShowRespawnIndicator = nativeRespawnIndicator.Value,
                 ShowDestroyedItemAlerts = nativeDestroyedItemAlerts.Value,
                 ShowHealth = nativeHealth.Value,
+                ShowDetectionBar = showDetectionBar.Value,
                 ShowRespawnTimer = nativeRespawn.Value,
                 ShowStrength = nativeStrength.Value,
                 ShowUpgrades = nativeUpgrades.Value,
                 ShowMonsterCounts = nativeMonsterCounts.Value,
                 ShowDamageNumbers = nativeDamageNumbers.Value,
+                ShowDamageFlash = nativeDamageFlash.Value,
                 Animations = nativeAnimations.Value,
                 OnlyAliveMonsters = nativeOnlyAliveMonsters.Value,
                 FilterUndetectedMonsters = nativeFilterUndetectedMonsters.Value,
@@ -262,12 +287,14 @@ namespace OverlayHUD
 
         private void DisposeNativeConfig()
         {
+            nativePresets?.ApplyPending();
             Config.SettingChanged -= OnNativeSettingChanged;
             nativeTimestamps?.Dispose();
         }
 
         private void TickNativeHud()
         {
+            nativePresets?.ApplyPending();
             // PostVisibility changes Visible directly, bypassing DispatchNative.
             nativeTimestamps?.Tick(Time.realtimeSinceStartup, nativeSaveTimestamps.Value);
             if (nativeHud == null) return;

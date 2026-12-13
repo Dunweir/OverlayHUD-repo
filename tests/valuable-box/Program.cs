@@ -153,7 +153,7 @@ namespace UnityEngine
 namespace Photon.Pun
 {
     public struct PhotonMessageInfo { public object Sender; }
-    public static class PhotonNetwork { public static bool InRoom; public static object MasterClient; }
+    public static class PhotonNetwork { public static bool InRoom, IsMasterClient; public static object MasterClient; }
 }
 namespace HarmonyLib
 {
