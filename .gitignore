@@ -24,6 +24,7 @@ game-overlay/.electron-cache/
 **/obj/
 
 # Generated mod packages and release archives
+/EgorSalad-OverlayHUD-*-Native.zip
 overlay-hud/dist/
 overlay-hud/package/plugins/
 overlay-hud/package-flat/*.dll

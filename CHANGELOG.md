@@ -2,13 +2,31 @@
 
 ## 26.12.4
 
-- Press **F5** to customize OverlayHUD from the main menu, lobby, pause menu or a run. Changes save automatically. The editor works without REPOConfig.
-- Rebind the editor in `BepInEx/config/OverlayHUD.cfg` under `[Controls]` with `OpenMenuKey = F5`. **F11** still toggles HUD visibility.
-- **F5** reopens the last settings tab used on the current level. The editor returns to **Presets** when a new level loads.
-- Preview the layout with animated sample data, switch to full screen, and use **Esc** to return. The preview works while the HUD is hidden and keeps the current run's data separate.
-- Zoom into the small preview from 1× to 4× with the mouse wheel or the **−** and **+** buttons. Drag to pan and click the multiplier to reset. Zoom leaves HUD scale and presets unchanged.
-- Apply presets and manage three layout slots in the editor. Replacing a saved layout requires confirmation.
-- Updated the mod icon to match the Game HUD.
+### English
+
+- **F5 opens the in-game editor** from the main menu, lobby, pause menu or a run. Changes save automatically. REPOConfig is optional. Rebind F5 with `OpenMenuKey` under `[Controls]`. **F11** still toggles the HUD.
+- The editor opens with the game's settings animation and remembers your last tab until the next level.
+- **Live preview** shows animated sample data even when the HUD is hidden. Zoom from 1× to 4×, drag the background to pan or switch to full screen. Press **Esc** to return. Preview zoom leaves the actual HUD scale unchanged.
+- Drag the HUD and broken item alerts in the preview. They snap to the edges of the safe area and to centre lines. Hold **Shift** to move freely. Vertical centring keeps the HUD centred as rows appear or disappear.
+- Switch presets and manage three save slots in the editor. Overwriting a slot requires confirmation.
+- **All 21 R.E.P.O. locales** are available in **F5 → Appearance → Language**. New profiles use the system display language when supported, otherwise English. Existing language choices carry over.
+- A one-time tip at the bottom of the screen shows the current settings shortcut. It replaces hover labels for monsters and upgrades. Turn on **Effects → Tips** to replay it.
+- Broken item alerts are off in all four built-in presets. Saved layouts keep their preference. Enable alerts under **Effects**, position them relative to the HUD or screen centre and adjust X and Y independently.
+- The HUD hides during the full-screen moon phase announcement and returns when it ends or is skipped.
+- Header captions and number formatting are reused between refreshes. The mod icon now matches the Game HUD.
+
+### Русский
+
+- **Редактор по F5** доступен в главном меню, лобби, на паузе и во время забега. Изменения сохраняются автоматически. REPOConfig для редактора не нужен. Клавишу можно изменить в `[Controls] OpenMenuKey`. **F11** по-прежнему скрывает и показывает HUD.
+- Меню открывается с той же анимацией, что и настройки игры. До смены уровня редактор запоминает последнюю вкладку.
+- **Предпросмотр** показывает анимированный пример даже при скрытом HUD. Его можно увеличить от 1× до 4×, перетащить за фон или развернуть на весь экран. **Esc** возвращает в редактор. Увеличение примера не меняет масштаб HUD в игре.
+- HUD и уведомления можно перетаскивать в примере. Они привязываются к границам безопасной области и центральным линиям. **Shift** временно отключает привязку. Теперь HUD можно центрировать по вертикали. При изменении числа рядов он останется по центру.
+- В редакторе можно переключать пресеты и сохранять свои раскладки в трёх слотах. Перед перезаписью появится запрос подтверждения.
+- В разделе **F5 → Внешний вид → Язык** доступен **21 язык R.E.P.O.** В новом профиле выбирается язык интерфейса системы или английский, если перевода нет. При обновлении выбранный язык сохраняется.
+- Вместо подписей при наведении на монстров и улучшения внизу экрана один раз появляется подсказка с текущей клавишей настроек. Для повтора включите **Эффекты → Подсказки**.
+- Уведомления о поломках выключены во всех четырёх встроенных пресетах. В сохранённых раскладках остаётся прежняя настройка. В разделе **Эффекты** можно включить уведомления, привязать их к HUD или центру экрана и настроить сдвиг по X и Y.
+- HUD скрывается на время полноэкранного объявления фазы Луны и возвращается, когда оно заканчивается или игрок его пропускает.
+- Подписи верхней панели и формат чисел больше не подготавливаются заново при каждом обновлении. Иконка мода обновлена в игровом стиле.
 
 ## 26.12.3
 

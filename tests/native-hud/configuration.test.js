@@ -14,10 +14,11 @@ const expectedGroups = {
   'Appearance': ['Language', 'Style', 'UseGameUIEffects', 'HideInPauseMenu', 'LegacyIcons'],
   'Controls': ['ToggleOverlayKey', 'OpenMenuKey'],
   'General': ['Enabled', 'SaveTimestamps'],
-  'Layout': ['Alignment', 'AnchorToBottom', 'OffsetX', 'OffsetY', 'Scale', 'HorizontalLayout', 'HorizontalColumns', 'Columns', 'MonsterSize', 'UpgradeSize', 'CosmeticBoxSize', 'UpgradeRows', 'WrapValueLabels'],
+  'Layout': ['Alignment', 'AnchorToBottom', 'CenterVertically', 'OffsetX', 'OffsetY', 'Scale', 'HorizontalLayout', 'HorizontalColumns', 'Columns', 'MonsterSize', 'UpgradeSize', 'CosmeticBoxSize', 'UpgradeRows', 'WrapValueLabels'],
   'Information': ['ShowLevel', 'ShowTimer', 'ShowMapValue', 'ShowLostValue', 'ShowCosmeticBoxes', 'CosmeticBoxLayout', 'ShowUpgrades'],
   'Monsters': ['ShowMonsters', 'ShowHealth', 'ShowRespawnTimer', 'ShowRespawnIndicator', 'ShowStrength', 'ShowMonsterCounts', 'OnlyAliveMonsters', 'FilterUndetectedMonsters'],
-  'Effects': ['Animations', 'ShowProximityWaves', 'ShowDamageNumbers', 'ShowDamageFlash', 'ShowDestroyedItemAlerts', 'ShowTooltips'],
+  'Effects': ['Animations', 'ShowProximityWaves', 'ShowDamageNumbers', 'ShowDamageFlash', 'ShowDestroyedItemAlerts',
+    'AnchorAlertsToScreen', 'AlertOffsetX', 'AlertOffsetY', 'ShowTips'],
   'Upgrades': ['SortBy', 'SortOrder'],
 };
 
@@ -64,13 +65,14 @@ test('native settings use exactly the requested sections and intuitive display o
 
 test('native defaults and acceptable value constraints are preserved', () => {
   const specialDefaults = {
-    Preset: '"Default"', SaveToSlot: '"None"', AnchorToBottom: 'false',
+    Preset: '"Default"', SaveToSlot: '"None"', AnchorToBottom: 'false', CenterVertically: 'false',
     SortBy: '"Count"', SortOrder: '"Descending"',
     CosmeticBoxLayout: '"UnderTimer"', CosmeticBoxSize: '38f',
     ToggleOverlayKey: '"F11"', OpenMenuKey: '"F5"', Style: '"Game"', LegacyIcons: 'false',
     SaveTimestamps: 'false', Language: 'NativeHudLanguage.DefaultLanguage', Alignment: '"Center"', OffsetX: '0f', OffsetY: '50f', Scale: '1f',
     HorizontalColumns: '11', Columns: '4', MonsterSize: '70f', UpgradeSize: '38f', UpgradeRows: '2',
-    OnlyAliveMonsters: 'false', FilterUndetectedMonsters: 'false', ShowTooltips: 'false',
+    OnlyAliveMonsters: 'false', FilterUndetectedMonsters: 'false',
+    ShowDestroyedItemAlerts: 'false', AnchorAlertsToScreen: 'false', AlertOffsetX: '0f', AlertOffsetY: '0f',
   };
   for (const binding of bindings) {
     assert.equal(binding.value, specialDefaults[binding.key] ?? 'true', binding.key);
@@ -80,11 +82,12 @@ test('native defaults and acceptable value constraints are preserved', () => {
     'new AcceptableValueList<string>("Count", "Color")',
     'new AcceptableValueList<string>("Descending", "Ascending")',
     'new AcceptableValueList<string>("UnderTimer", "ByRarity")',
-    'new AcceptableValueList<string>("ru", "en")',
+    'new AcceptableValueList<string>(NativeHudLanguage.Codes)',
     'new AcceptableValueList<string>("Game", "Classic")',
     'new AcceptableValueList<string>("Left", "Center", "Right")',
     'new AcceptableValueRange<float>(-1920f, 1920f)',
-    'new AcceptableValueRange<float>(0f, 1080f)',
+    'new AcceptableValueRange<float>(-1080f, 1080f)',
+    'new AcceptableValueRange<float>(-1f, 1f)',
     'new AcceptableValueRange<float>(0.5f, 2f)',
     'new AcceptableValueRange<float>(32f, 128f)',
     'new AcceptableValueRange<float>(20f, 64f)',
@@ -114,11 +117,11 @@ test('all twelve per-upgrade toggles use the upgrades section with descending or
   ]);
   assert.match(source, /BindNativeToggle\(NativeUpgradesSection, key, true,[\s\S]*?100 - nativeUpgradeVisibility.Count\)/);
   const upgrades = require('../localization/upgrade-names.json');
-  const labels = [...source.matchAll(/BindNativeUpgrade\("([^"]+)", "([^"]+)", "([^"]+)"\)/g)];
+  const labels = [...source.matchAll(/BindNativeUpgrade\("([^"]+)", "([^"]+)"\)/g)];
   assert.equal(labels.length, 12);
-  for (const [, key, en, ru] of labels) {
+  for (const [, key, en] of labels) {
     assert.equal(en, upgrades[key].en);
-    assert.equal(ru, upgrades[key].ru);
+    assert.equal(require('../../overlay-hud/Languages/en.json')['Upgrade.' + key], en);
   }
 });
 

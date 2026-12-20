@@ -154,7 +154,7 @@ namespace OverlayHUD
             }
             var label = headerLoss.Number;
             var text = headerLoss.Price;
-            string amount = FormatPrice(true, RollingLoss(now));
+            string amount = headerText.Price(true, RollingLoss(now));
             var color = Color.Lerp(Color.white, GameLossColor, age / .18f);
             label.Value = amount;
             label.color = color;
@@ -169,7 +169,7 @@ namespace OverlayHUD
         private void FinishLossAnimation()
         {
             lossAnimating = false;
-            var amount = FormatPrice(true, state.LostValue);
+            var amount = headerText.Price(true, state.LostValue);
             headerLoss.Number.Value = amount;
             headerLoss.Number.color = GameLossColor;
             if (headerLoss.Price == null) return;
@@ -286,23 +286,33 @@ namespace OverlayHUD
         }
 
         private float StyleText(NativeBitmapText label, string value, ref TextMeshProUGUI text, NativeFontAtlas classicAtlas,
-            bool useScanlines, bool boldBadge = false, bool compactBold = false, float fixedWidth = 0, bool upgradeCount = false, bool alert = false)
+            bool useScanlines, bool boldBadge = false, bool compactBold = false, float fixedWidth = 0, bool upgradeCount = false,
+            bool alert = false, bool forceTmp = false)
         {
-            bool active = GameHeaderReady;
-            var font = active ? quotaSource.font : null;
+            bool game = GameHeaderReady;
+            var font = game ? quotaSource.font : null;
             bool level = label == headerLevelCaption || label == headerLevelNumber;
             bool compact = level || label == headerTimer || compactBold || upgradeCount;
             bool bold = compact || boldBadge;
-            // Some game fonts lack localized captions. Preserve readable glyphs in that case.
-            if (active && !alert)
+            var bitmap = options.GameStyle ? (bold ? robotoBold : robotoRegular) : classicAtlas;
+            if (game && !alert)
                 foreach (char ch in value)
-                    if (!font.HasCharacter(ch, true, true)) { active = false; break; }
+                    if (!font.HasCharacter(ch, true, true)) { game = false; break; }
+            // Classic and the menu preview also need the game's fallback fonts for
+            // scripts that aren't in the small embedded Teko/Roboto bitmaps.
+            if (!game) font = null;
+            if (forceTmp || (!game && !bitmap.Covers(value)))
+            {
+                var multilingual = NativeHudFonts.Multilingual;
+                if (multilingual) font = multilingual;
+                else if (!font) font = TMP_Settings.defaultFontAsset;
+            }
+            bool active = font != null;
             label.enabled = !active;
             if (text != null) text.gameObject.SetActive(active);
             if (!active)
             {
-                var gameAtlas = bold ? robotoBold : robotoRegular;
-                SetHeaderFont(label, options.GameStyle ? gameAtlas : classicAtlas, label.Size);
+                SetHeaderFont(label, bitmap, label.Size);
                 return fixedWidth > 0 ? fixedWidth : label.Measure(value);
             }
             if (text == null)
@@ -321,6 +331,9 @@ namespace OverlayHUD
                 text.alignment = TextAlignmentOptions.Capline;
                 text.textWrappingMode = TextWrappingModes.NoWrap;
                 text.richText = false;
+                text.parseCtrlCharacters = false;
+                text.autoSetTextDirection = true;
+                text.useTextShaper = true;
                 if (useScanlines)
                     StretchStyleRect("Scanlines", rect).gameObject.AddComponent<Image>().raycastTarget = false;
             }
@@ -331,16 +344,17 @@ namespace OverlayHUD
             text.fontStyle = bold ? FontStyles.Bold : FontStyles.Normal;
             text.fontWeight = alert || upgradeCount ? FontWeight.Bold : FontWeight.Regular;
             // TMP adds the font asset's bold spacing on top of characterSpacing.
-            text.characterSpacing = quotaSource.characterSpacing - (compact ? font.boldSpacing : 0) - (alert || upgradeCount ? 2 : 0);
-            text.wordSpacing = quotaSource.wordSpacing;
-            if (text.fontFeatures != quotaSource.fontFeatures)
+            text.characterSpacing = game ? quotaSource.characterSpacing - (compact ? font.boldSpacing : 0) - (alert || upgradeCount ? 2 : 0) : 0;
+            text.wordSpacing = game ? quotaSource.wordSpacing : 0;
+            if (game && text.fontFeatures != quotaSource.fontFeatures)
                 text.fontFeatures = quotaSource.fontFeatures;
             // Size the visible capitals, independent of the quota font's tall line box.
             var face = font.faceInfo;
             float capHeight = label.Size * .80f;
             if (label == headerLevelCaption) capHeight = 17;
             if (label == headerLevelNumber) capHeight = 31;
-            text.fontSize = capHeight * face.pointSize / Mathf.Max(1, face.capLine * face.scale);
+            text.fontSize = game ? capHeight * face.pointSize / Mathf.Max(1, face.capLine * face.scale)
+                : label.Size * .82f;
             text.color = label.color;
             if (useScanlines)
             {
@@ -362,13 +376,10 @@ namespace OverlayHUD
             lines.color = tint;
         }
 
-        private string FormatPrice(bool loss, int amount) => (loss ? "-$" : "$") + amount.ToString("N0",
-            System.Globalization.CultureInfo.GetCultureInfo(options.Language == "en" ? "en-US" : "ru-RU"));
-
         private void LayoutGamePrice(HeaderItem item, int amount, string caption)
         {
             bool loss = item == headerLoss;
-            string value = FormatPrice(loss, amount);
+            string value = headerText.Price(loss, amount);
             var uv = loss ? lossUV : moneyUV;
             bool hasEmoji = taxmanEmojis != null && uv.width > 0;
             if (item.Icon == null)
@@ -387,7 +398,7 @@ namespace OverlayHUD
             else
             {
                 SetHeaderCaption(item.Caption, caption, 22);
-                labelWidth = item.Caption.Measure(caption);
+                labelWidth = HeaderTextWidth(item.Caption, caption);
             }
             const float height = GamePriceHeight;
             SetHeaderFont(item.Number, robotoBold, headerTimer.Size);

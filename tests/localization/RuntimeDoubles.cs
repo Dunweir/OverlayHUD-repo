@@ -95,13 +95,14 @@ namespace OverlayHUD
     public sealed partial class Plugin
     {
         private bool nativeMode;
-        private readonly Endpoint levelEndpoint = new();
+        internal readonly Setting nativeLanguage = new() { Value = "ru" };
+        private readonly Setting levelEndpoint = new() { Value = "http://127.0.0.1:8787/api/level" };
         internal readonly Log Logger = new();
         internal readonly List<string> Posts = new();
         internal readonly Queue<Task<string>> Responses = new();
         internal Plugin(bool native) { nativeMode = native; }
         internal IEnumerator Sync() => SyncMonsterLocalization();
-        private sealed class Endpoint { public string Value = "http://127.0.0.1:8787/api/level"; }
+        internal sealed class Setting { public string Value; }
         internal sealed class Log
         {
             internal readonly List<string> Warnings = new();

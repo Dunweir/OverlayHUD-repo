@@ -225,6 +225,7 @@ namespace OverlayHUD
         private static class GameUiFields
         {
             private static readonly Type MapType = ResolveGameType("MapToolController");
+            private static readonly Type MoonType = ResolveGameType("MoonUI");
             private static readonly Type CurrencyType = ResolveGameType("CurrencyUI");
             private static readonly Type SemiUiType = ResolveGameType("SemiUI");
 
@@ -234,6 +235,8 @@ namespace OverlayHUD
 
             internal static readonly FieldInfo MapInstance = Find(MapType, "instance");
             internal static readonly FieldInfo MapVisual = Find(MapType, "VisualTransform");
+            internal static readonly FieldInfo MoonInstance = Find(MoonType, "instance");
+            internal static readonly FieldInfo MoonVisual = Find(MoonType, "objectActive");
             internal static readonly FieldInfo EscapePageInstance = Find(ResolveGameType("MenuPageEsc"), "instance");
             private static readonly Type MenuType = ResolveGameType("MenuManager");
             internal static readonly FieldInfo MenuInstance = Find(MenuType, "instance");
@@ -320,6 +323,9 @@ namespace OverlayHUD
             // Prefer the newest explicit value, even if the old and new keys coexist.
             MoveConfigEntry(pending, "General", "Language", "Appearance", "Language");
             MoveConfigEntry(pending, "Effects", "UseGameUIEffects", "Appearance", "UseGameUIEffects");
+            // Hover labels and the one-time shortcut tip have independent defaults.
+            pending.Remove(new ConfigDefinition(NativeEffectsSection, "ShowTooltips"));
+            pending.Remove(new ConfigDefinition("NativeHUD", "ShowTooltips"));
             MoveConfigEntry(pending, "Debug", "Logging", "Diagnostics", "Logging");
             MoveConfigEntry(pending, "Detection", "RevealMonstersOnEncounter", "Detection", "AlwaysShowMonsters", true);
             MoveConfigEntry(pending, "Detection", "RequireLineOfSight", "Detection", "AlwaysShowMonsters", true);
@@ -818,6 +824,8 @@ namespace OverlayHUD
         {
             if (nativeMode) UpdateHudShortcuts();
             TickNativeHud();
+            if (nativeMode && hudLocalizationStarted && !requestedHudLanguages.Contains(nativeLanguage.Value))
+                StartCoroutine(SyncMonsterLocalization());
             TickRespawnNetwork();
             if (!gameplayActive) return;
             TickLocalEncounters();
@@ -828,6 +836,7 @@ namespace OverlayHUD
         private void LateUpdate()
         {
             if (hudMenu != null) RefreshHudMenu();
+            if (nativeMode) TickSettingsTip();
             if (!gameplayActive || Time.realtimeSinceStartup < nextGameUiVisibilityAt) return;
             nextGameUiVisibilityAt = Time.realtimeSinceStartup + 0.05f;
             SyncGameUiVisibilityIfChanged();
@@ -1328,7 +1337,7 @@ namespace OverlayHUD
             return ReadMember(lastPlayerGrabbing, "playerName") as string;
         }
 
-        private static string ResolveDestroyedItemName(Component physGrabObjectComponent)
+        private string ResolveDestroyedItemName(Component physGrabObjectComponent)
         {
             Component itemAttributes = physGrabObjectComponent.GetComponent("ItemAttributes");
             string itemName = ReadMember(itemAttributes, "itemName") as string;
@@ -1336,7 +1345,7 @@ namespace OverlayHUD
 
             Component valuable = physGrabObjectComponent.GetComponent("ValuableObject");
             string fallbackName = valuable != null ? valuable.gameObject.name : physGrabObjectComponent.gameObject.name;
-            if (string.IsNullOrWhiteSpace(fallbackName)) return "Item";
+            if (string.IsNullOrWhiteSpace(fallbackName)) return NativeHudLanguage.Text(nativeLanguage.Value, "Item");
             return fallbackName.Replace("(Clone)", "").Trim();
         }
 
@@ -2395,13 +2404,17 @@ namespace OverlayHUD
                 && map != null && map.isActiveAndEnabled
                 && GameUiFields.MapVisual?.GetValue(map) is Transform visual
                 && visual != null && visual.gameObject.activeInHierarchy;
+            // MoonUI stays enabled between levels. Only its fullscreen child spans Start through Hide.
+            bool moonVisible = GameUiFields.MoonInstance?.GetValue(null) is Behaviour moon && moon != null
+                && GameUiFields.MoonVisual?.GetValue(moon) is GameObject moonScreen
+                && moonScreen != null && moonScreen.activeInHierarchy;
             bool quotaVisible = IsCurrencyUiVisible();
             // PageSwap replaces Escape with Settings and other submenus until play resumes.
             bool menuOpen = GameUiFields.MenuInstance?.GetValue(null) is Component manager && manager != null
                 && GameUiFields.CurrentMenuPage?.GetValue(manager) is Component page && page != null;
             inPauseMenu = menuOpen && (inPauseMenu ||
                 (GameUiFields.EscapePageInstance?.GetValue(null) is Behaviour escape && escape != null && escape.isActiveAndEnabled));
-            bool hideAtAllPositions = mapVisible || (hideInPauseMenu.Value && inPauseMenu);
+            bool hideAtAllPositions = mapVisible || moonVisible || (hideInPauseMenu.Value && inPauseMenu);
             string json = "{\"hidden\":" + (hideAtAllPositions || quotaVisible ? "true" : "false")
                 + ",\"mapHidden\":" + (hideAtAllPositions ? "true" : "false")
                 + ",\"currencyVisible\":" + (quotaVisible ? "true" : "false") + "}";
@@ -2409,7 +2422,8 @@ namespace OverlayHUD
             lastGameUiFingerprint = json;
             if (debugLogging.Value)
             {
-                Logger.LogInfo("Game UI visibility: map=" + mapVisible + ", currency=" + quotaVisible + ", pause=" + inPauseMenu + ".");
+                Logger.LogInfo("Game UI visibility: map=" + mapVisible + ", moon=" + moonVisible
+                    + ", currency=" + quotaVisible + ", pause=" + inPauseMenu + ".");
             }
             // Legacy desktop apps still use hidden; updated apps check the HUD's top anchor locally.
             StartCoroutine(PostGameUiVisibility(json));

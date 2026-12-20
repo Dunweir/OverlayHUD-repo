@@ -4,6 +4,7 @@ using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
+using Guide = OverlayHUD.NativeHudLayout.Guide;
 
 namespace OverlayHUD
 {
@@ -73,6 +74,50 @@ namespace OverlayHUD
             return rect;
         }
 
+        // Child of the virtual screen so the frame's mask clips the guides at every zoom.
+        internal sealed class Guides
+        {
+            private readonly RectTransform viewport, root;
+            private readonly Image[] lines = new Image[6];
+
+            internal Guides(RectTransform viewport)
+            {
+                this.viewport = viewport;
+                root = Group(viewport, "Alignment guides", 0, 0, 0, 0);
+                root.anchorMin = root.anchorMax = new Vector2(.5f, .5f);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    var rect = Group(root, "Guide", 0, 0, 0, 0);
+                    rect.pivot = new Vector2(.5f, .5f);
+                    lines[i] = rect.gameObject.AddComponent<Image>();
+                    lines[i].raycastTarget = false;
+                }
+            }
+
+            internal void Hide() => root.gameObject.SetActive(false);
+
+            internal void Show(float scale, Guide x, Guide y)
+            {
+                root.gameObject.SetActive(true);
+                root.SetAsLastSibling();
+                float w = viewport.rect.width - 2 * NativeHudLayout.SafeMargin;
+                float h = viewport.rect.height - 2 * NativeHudLayout.SafeMargin;
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    bool vertical = i < 3;
+                    int slot = i % 3;
+                    bool snapped = (vertical ? x : y) == (Guide)(slot + 1);
+                    float thickness = (snapped ? 1f : .5f) / scale;
+                    float direction = (slot - 1) * .5f;
+                    var line = lines[i];
+                    line.color = snapped ? new Color(1f, .65f, .15f, .95f) :
+                        new Color(.6f, .9f, 1f, slot == 1 ? .35f : .6f);
+                    line.rectTransform.sizeDelta = vertical ? new Vector2(thickness, h) : new Vector2(w, thickness);
+                    line.rectTransform.anchoredPosition = vertical ? new Vector2(direction * w, 0) : new Vector2(0, -direction * h);
+                }
+            }
+        }
+
         internal void Background(Transform page)
         {
             var background = Object.Instantiate(shade, page, false);
@@ -93,13 +138,16 @@ namespace OverlayHUD
             label.raycastTarget = false;
             label.richText = false;
             label.parseCtrlCharacters = false;
-            label.isRightToLeftText = false;
+            var font = NativeHudFonts.Multilingual;
+            if (font && label.font != font) label.font = font;
+            label.useTextShaper = true;
+            label.autoSetTextDirection = true;
             label.margin = new Vector4(0, -.32f * size, 0, -.32f * size);
             label.alignment = alignment;
             label.textWrappingMode = TextWrappingModes.NoWrap;
             label.overflowMode = TextOverflowModes.Ellipsis;
             label.enableAutoSizing = true;
-            label.fontSizeMin = Mathf.Max(12f, size * .72f);
+            label.fontSizeMin = 10f;
             label.fontSizeMax = label.fontSize = size;
         }
 

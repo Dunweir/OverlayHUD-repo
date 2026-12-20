@@ -38,15 +38,17 @@ namespace OverlayHUD
         private ConfigEntry<int> nativeColumns, nativeStripColumns, nativeUpgradeRows;
         private ConfigEntry<string> nativeLanguage, nativeAlignment;
         private ConfigEntry<string> nativeUpgradeSortBy, nativeUpgradeSortOrder;
-        private ConfigEntry<bool> nativeHorizontal, nativeEnabled, nativeGameUIEffects, nativeAnchorToBottom;
+        private ConfigEntry<bool> nativeHorizontal, nativeEnabled, nativeGameUIEffects, nativeAnchorToBottom, nativeCenterVertically;
         private ConfigEntry<bool> nativeLevel, nativeTimer, nativeMapValue, nativeLostValue;
         private ConfigEntry<bool> nativeCosmeticBoxes;
         private ConfigEntry<string> nativeCosmeticBoxLayout;
         private ConfigEntry<bool> nativeMonsters, nativeProximityWaves, nativeRespawnIndicator, nativeDestroyedItemAlerts;
+        private ConfigEntry<bool> nativeAnchorAlertsToScreen;
+        private ConfigEntry<float> nativeAlertOffsetX, nativeAlertOffsetY;
         private ConfigEntry<bool> nativeHealth, nativeRespawn, nativeUpgrades, nativeStrength;
         private ConfigEntry<bool> nativeMonsterCounts, nativeDamageNumbers, nativeDamageFlash, nativeAnimations;
-        private ConfigEntry<bool> nativeOnlyAliveMonsters, nativeFilterUndetectedMonsters, nativeWrapValueLabels, nativeTooltips;
-        private readonly List<(ConfigEntry<bool> Entry, string En, string Ru)> nativeUpgradeVisibility = new();
+        private ConfigEntry<bool> nativeOnlyAliveMonsters, nativeFilterUndetectedMonsters, nativeWrapValueLabels, nativeTips;
+        private readonly List<ConfigEntry<bool>> nativeUpgradeVisibility = new();
         private NativeHudOptions nativeOptions;
         private volatile bool nativeOptionsDirty = true;
 
@@ -69,7 +71,7 @@ namespace OverlayHUD
                 "Electron desktop HUD (default) or Native Unity HUD. Restart the game after changing.", 100).Value == RendererMode.Native;
 #endif
             nativeLanguage = BindNativeSetting(NativeAppearanceSection, "Language", NativeHudLanguage.DefaultLanguage,
-                "HUD language. Defaults to the operating system UI language if supported.", 100, new AcceptableValueList<string>("ru", "en"));
+                "HUD language. Defaults to the operating system UI language if supported.", 100, new AcceptableValueList<string>(NativeHudLanguage.Codes));
             nativeStyle = BindNativeSetting(NativeAppearanceSection, "Style", "Game",
                 "Game uses the in-game quota text and inventory slot artwork. Applies immediately.", 90,
                 new AcceptableValueList<string>("Game", "Classic"));
@@ -93,10 +95,12 @@ namespace OverlayHUD
                 "Horizontal screen alignment of the HUD: Left, Center or Right. OffsetX shifts it from this anchor. Applies immediately.", 120, new AcceptableValueList<string>("Left", "Center", "Right"));
             nativeAnchorToBottom = BindNativeToggle(NativeLayoutSection, "AnchorToBottom", false,
                 "Measure OffsetY from the bottom edge and let the HUD grow upward.", 115);
+            nativeCenterVertically = BindNativeToggle(NativeLayoutSection, "CenterVertically", false,
+                "Measure OffsetY from the screen centre instead of either edge. Set OffsetY to 0 for exact centring.", 112);
             nativeOffsetX = BindNativeSetting(NativeLayoutSection, "OffsetX", 0f,
                 "Horizontal offset from the selected Alignment in scaled HUD pixels; positive moves right. Applies immediately.", 110, new AcceptableValueRange<float>(-1920f, 1920f));
             nativeOffsetY = BindNativeSetting(NativeLayoutSection, "OffsetY", 50f,
-                "Distance from the top or bottom edge in scaled HUD pixels. Applies immediately.", 100, new AcceptableValueRange<float>(0f, 1080f));
+                "Distance from the chosen edge in HUD pixels. When centred, positive moves down and negative moves up. Applies immediately.", 100, new AcceptableValueRange<float>(-1080f, 1080f));
             nativeScale = BindNativeSetting(NativeLayoutSection, "Scale", 1f,
                 "HUD scale relative to 1080p. Applies immediately.", 90, new AcceptableValueRange<float>(0.5f, 2f));
             nativeHorizontal = BindNativeToggle(NativeLayoutSection, "HorizontalLayout", true,
@@ -127,7 +131,7 @@ namespace OverlayHUD
             nativeUpgrades = BindNativeToggle(NativeInformationSection, "ShowUpgrades", true, "Show player upgrade icons; individual upgrades can also be hidden in Upgrades.", 60);
 
             nativeMonsters = BindNativeToggle(NativeMonstersSection, "ShowMonsters", true, "Show the monster tiles; does not hide the level, timer, values or upgrades.", 100);
-            nativeHealth = BindNativeToggle(NativeMonstersSection, "ShowHealth", true, "Show monster health bars. Numeric HP is available in hover tooltips when ShowTooltips is enabled.", 90);
+            nativeHealth = BindNativeToggle(NativeMonstersSection, "ShowHealth", true, "Show monster health bars.", 90);
             nativeRespawn = BindNativeToggle(NativeMonstersSection, "ShowRespawnTimer", true, "Show seen monsters' numeric respawn timers, independently of ShowRespawnIndicator.", 80);
             nativeRespawnIndicator = BindNativeToggle(NativeMonstersSection, "ShowRespawnIndicator", true, "Show the circular monster respawn indicator, independently of ShowRespawnTimer.", 70);
             nativeStrength = BindNativeToggle(NativeMonstersSection, "ShowStrength", true, "Show required strength on seen monsters, including during respawn. Green means sufficient strength, red insufficient; amber X means impossible and ? unknown.", 60);
@@ -139,8 +143,14 @@ namespace OverlayHUD
             nativeProximityWaves = BindNativeToggle(NativeEffectsSection, "ShowProximityWaves", true, "Show proximity waves around nearby monster tiles.", 90);
             nativeDamageNumbers = BindNativeToggle(NativeEffectsSection, "ShowDamageNumbers", true, "Show floating monster damage numbers.", 80);
             nativeDamageFlash = BindNativeToggle(NativeEffectsSection, "ShowDamageFlash", true, "Flash a monster portrait red when it takes damage.", 75);
-            nativeDestroyedItemAlerts = BindNativeToggle(NativeEffectsSection, "ShowDestroyedItemAlerts", true, "Show notifications about destroyed valuables and their last holder.", 70);
-            nativeTooltips = BindNativeToggle(NativeEffectsSection, "ShowTooltips", false, "Show monster and upgrade tooltips in Classic style while the game cursor is unlocked. Does not unlock or capture the cursor. Tooltips are disabled while UseGameUIEffects is active.", 50);
+            nativeDestroyedItemAlerts = BindNativeToggle(NativeEffectsSection, "ShowDestroyedItemAlerts", false, "Show notifications about destroyed valuables and their last holder.", 70);
+            nativeAnchorAlertsToScreen = BindNativeToggle(NativeEffectsSection, "AnchorAlertsToScreen", false,
+                "Position broken item alerts relative to the screen centre. When off, alerts start above or below the HUD.", 65);
+            nativeAlertOffsetX = BindNativeSetting(NativeEffectsSection, "AlertOffsetX", 0f,
+                "Horizontal shift of broken item alerts as a fraction of screen width. Positive moves right. Applies immediately.", 60, new AcceptableValueRange<float>(-1f, 1f));
+            nativeAlertOffsetY = BindNativeSetting(NativeEffectsSection, "AlertOffsetY", 0f,
+                "Vertical shift of broken item alerts as a fraction of screen height. Positive moves down. Applies immediately.", 55, new AcceptableValueRange<float>(-1f, 1f));
+            nativeTips = BindNativeToggle(NativeEffectsSection, "ShowTips", true, "Show the settings shortcut tip once. Turns off after viewing the tip or opening settings. Turn it on again to replay.", 50);
 
             nativeUpgradeSortBy = BindNativeSetting(NativeUpgradesSection, "SortBy", "Count",
                 "Sort upgrades by quantity or group by icon color, then quantity. Applies immediately.", 120,
@@ -149,18 +159,18 @@ namespace OverlayHUD
                 "Ascending: low to high, brown, orange, yellow, green, blue. Descending reverses both. Applies immediately.", 110,
                 new AcceptableValueList<string>("Descending", "Ascending"));
             // The editor is available before the first level loads the HUD string tables.
-            BindNativeUpgrade("strength", "Strength", "Сила");
-            BindNativeUpgrade("tumbleLaunch", "Tumble Launch", "Рывок при кувырке");
-            BindNativeUpgrade("range", "Range", "Дальность");
-            BindNativeUpgrade("sprintSpeed", "Sprint Speed", "Скорость бега");
-            BindNativeUpgrade("tumbleWings", "Tumble Wings", "Крылья при кувырке");
-            BindNativeUpgrade("crouchRest", "Crouch Rest", "Отдых в приседе");
-            BindNativeUpgrade("extraJump", "Extra Jump", "Ещё один прыжок");
-            BindNativeUpgrade("tumbleClimb", "Tumble Climb", "Карабкание при кувырке");
-            BindNativeUpgrade("health", "Health", "Здоровье");
-            BindNativeUpgrade("stamina", "Stamina", "Выносливость");
-            BindNativeUpgrade("mapPlayerCount", "Map Player Count", "Счётчик игроков на карте");
-            BindNativeUpgrade("deathHeadBattery", "Death Head Battery", "Батарея мёртвой головы");
+            BindNativeUpgrade("strength", "Strength");
+            BindNativeUpgrade("tumbleLaunch", "Tumble Launch");
+            BindNativeUpgrade("range", "Range");
+            BindNativeUpgrade("sprintSpeed", "Sprint Speed");
+            BindNativeUpgrade("tumbleWings", "Tumble Wings");
+            BindNativeUpgrade("crouchRest", "Crouch Rest");
+            BindNativeUpgrade("extraJump", "Extra Jump");
+            BindNativeUpgrade("tumbleClimb", "Tumble Climb");
+            BindNativeUpgrade("health", "Health");
+            BindNativeUpgrade("stamina", "Stamina");
+            BindNativeUpgrade("mapPlayerCount", "Map Player Count");
+            BindNativeUpgrade("deathHeadBattery", "Death Head Battery");
 
             if (nativeMode)
             {
@@ -215,11 +225,11 @@ namespace OverlayHUD
             return BindNativeSetting(section, key, defaultValue, description + " Applies immediately.", order);
         }
 
-        private void BindNativeUpgrade(string key, string label, string ru)
+        private void BindNativeUpgrade(string key, string label)
         {
             var entry = BindNativeToggle(NativeUpgradesSection, key, true,
                 "Show the " + label + " upgrade when owned and ShowUpgrades is enabled.", 100 - nativeUpgradeVisibility.Count);
-            nativeUpgradeVisibility.Add((entry, label, ru));
+            nativeUpgradeVisibility.Add(entry);
         }
 
         private void UpdateHudShortcuts()
@@ -269,6 +279,7 @@ namespace OverlayHUD
                 Language = nativeLanguage.Value,
                 Alignment = nativeAlignment.Value,
                 AnchorToBottom = nativeAnchorToBottom.Value,
+                CenterVertically = nativeCenterVertically.Value,
                 ShowLevel = nativeLevel.Value,
                 ShowTimer = nativeTimer.Value,
                 ShowMapValue = nativeMapValue.Value,
@@ -279,6 +290,9 @@ namespace OverlayHUD
                 ShowProximityWaves = nativeProximityWaves.Value,
                 ShowRespawnIndicator = nativeRespawnIndicator.Value,
                 ShowDestroyedItemAlerts = nativeDestroyedItemAlerts.Value,
+                AnchorAlertsToScreen = nativeAnchorAlertsToScreen.Value,
+                AlertOffsetX = nativeAlertOffsetX.Value,
+                AlertOffsetY = nativeAlertOffsetY.Value,
                 ShowHealth = nativeHealth.Value,
                 ShowDetectionBar = showDetectionBar.Value,
                 ShowRespawnTimer = nativeRespawn.Value,
@@ -291,17 +305,17 @@ namespace OverlayHUD
                 OnlyAliveMonsters = nativeOnlyAliveMonsters.Value,
                 FilterUndetectedMonsters = nativeFilterUndetectedMonsters.Value,
                 WrapValueLabels = nativeWrapValueLabels.Value,
-                ShowTooltips = nativeTooltips.Value,
                 UseGameUIEffects = nativeGameUIEffects.Value
             };
             foreach (var upgrade in nativeUpgradeVisibility)
-                if (!upgrade.Entry.Value) options.HiddenUpgrades.Add(upgrade.Entry.Definition.Key);
+                if (!upgrade.Value) options.HiddenUpgrades.Add(upgrade.Definition.Key);
             nativeOptions = options;
             return options;
         }
 
         private void DisposeNativeConfig()
         {
+            DismissSettingsTip(tipTime >= TipDelay + TipReadTime);
             nativePresets?.ApplyPending();
             Config.SettingChanged -= OnNativeSettingChanged;
             nativeTimestamps?.Dispose();

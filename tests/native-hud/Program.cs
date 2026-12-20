@@ -26,10 +26,17 @@ PresetTests.Run();
         demoTiles.Any(m => m.Seen && m.RespawnAt > 10), "Missing preview tile variants");
     var target = sample.Monsters[6];
     float? initial = target.Health;
-    demo.Advance(12, "ru");
-    Check(target.Health < initial && target.Detection > 0 && sample.DestroyedItems.Single().Item == "Ваза",
+    demo.Advance(11, "ru", false);
+    Check(sample.DestroyedItems.Count == 0, "Disabled preview created an alert");
+    demo.Advance(12, "ru", true);
+    Check(target.Health < initial && target.Detection > 0 && sample.DestroyedItems.Single().Item == "Вазу",
         "Preview did not exercise damage, detection and alerts");
-    demo.Advance(110, "en");
+    demo.Advance(13, "en", true);
+    Check(sample.DestroyedItems.Single().Item == "Vase", "Preview did not update the active alert language");
+    demo.Advance(14, "en", false);
+    demo.Advance(15, "en", true);
+    Check(sample.DestroyedItems.Last().At == 15, "Re-enabling alerts should give an immediate preview");
+    demo.Advance(110, "en", true);
     Check(sample.Monsters[5].RespawnAt > 110 && sample.DestroyedItems.Last().Item == "Vase",
         "Preview stopped cycling");
     var second = new NativeHudPreview(110);
@@ -106,16 +113,17 @@ Check(defaults.Scale == 1 && defaults.OffsetX == 0 && defaults.OffsetY == 50
     "Native HUD layout/language defaults changed");
 Check(defaults.HorizontalLayout && defaults.Enabled && defaults.ShowLevel && defaults.ShowTimer
     && defaults.ShowMapValue && defaults.ShowLostValue && defaults.ShowMonsters && defaults.ShowProximityWaves
-    && defaults.ShowRespawnIndicator && defaults.ShowDestroyedItemAlerts && defaults.ShowHealth
+    && defaults.ShowRespawnIndicator && !defaults.ShowDestroyedItemAlerts && defaults.ShowHealth
+    && !defaults.AnchorAlertsToScreen && defaults.AlertOffsetX == 0 && defaults.AlertOffsetY == 0
     && defaults.ShowRespawnTimer && defaults.ShowStrength && defaults.ShowUpgrades && defaults.ShowMonsterCounts
     && defaults.ShowDamageNumbers && defaults.Animations && defaults.WrapValueLabels
-    && !defaults.OnlyAliveMonsters && !defaults.FilterUndetectedMonsters && !defaults.ShowTooltips
+    && !defaults.OnlyAliveMonsters && !defaults.FilterUndetectedMonsters
     && defaults.UseGameUIEffects && defaults.GameStyle,
     "Native HUD toggle defaults changed");
 defaults.Language = "ru";
-Check(defaults.Translate("Уровень", "Level") == "Уровень", "Russian translation failed");
+Check(defaults.Translate("Level") == "Уровень", "Russian translation failed");
 defaults.Language = "en";
-Check(defaults.Translate("Уровень", "Level") == "Level", "English translation failed");
+Check(defaults.Translate("Level") == "Level", "English translation failed");
 new NativeHudOptions().HiddenUpgrades.Add("strength");
 Check(defaults.HiddenUpgrades.Count == 0, "Options shared mutable upgrade defaults");
 // Each row is ShowMonsters/OnlyAlive/FilterUndetected; columns are
@@ -260,7 +268,8 @@ try
         "A second session overwrote an existing file");
     Check(errors.Count == 0, "Successful timestamp sessions logged errors");
 
-    foreach (string language in new[] { "ru", "en" })
+    timestampNames.SetTable("ja", new Dictionary<string, string> { ["ENEMY.GNOME"] = "ノーム", ["ENEMY.SNATCHER"] = "ポニー" });
+    foreach (string language in new[] { "ru", "en", "ja" })
     {
         var localizedState = new NativeHudState();
         string localizedDirectory = Path.Combine(timestampRoot, language);
@@ -279,9 +288,9 @@ try
         localizedWriter.Dispose();
         await localizedWriter.FlushAsync();
         string[] saved = File.ReadAllLines(Directory.GetFiles(localizedDirectory).Single());
-        string heading = language == "ru" ? "Уровень" : "Level";
+        string heading = language == "ja" ? "レベル" : language == "ru" ? "Уровень" : "Level";
         string nextHeading = nextLanguage == "ru" ? "Уровень" : "Level";
-        string names = language == "ru" ? "Animal, Гном, Пони" : "Animal, Gnome, Pony";
+        string names = language == "ja" ? "Animal, ノーム, ポニー" : language == "ru" ? "Animal, Гном, Пони" : "Animal, Gnome, Pony";
         string nextName = nextLanguage == "ru" ? "Шагатель" : "Trudge";
         Check(saved[0] == "09:08:07 " + heading + " 1 Manor [" + names + "]",
             "Timestamp language, official names, unknown fallback or leading map prefix incorrect: " + saved[0]);
@@ -1150,6 +1159,16 @@ Near(NativeHudLayout.ClampX(123, 1920, 840), 123, "Valid X offset changed");
 Near(NativeHudLayout.ClampY(-1000, 1080, 174), 20, "Top offset limit");
 Near(NativeHudLayout.ClampY(1000, 1080, 174), 886, "Bottom offset limit");
 Near(NativeHudLayout.ClampY(123, 1080, 174), 123, "Valid Y offset changed");
+Near(NativeHudLayout.ClampY(0, 1080, 174, centered: true), 453, "Vertical centre missed short HUD");
+Near(NativeHudLayout.ClampY(-20, 1080, 400, centered: true), 320, "Vertical centre offset missed tall HUD");
+Check(NativeHudLayout.Snap(603, 1920, 700, 10) == (610f, NativeHudLayout.Guide.Center),
+    "Near centre did not snap");
+Check(NativeHudLayout.Snap(599, 1920, 700, 10) == (599f, NativeHudLayout.Guide.None),
+    "Outside the snap zone movement should stay free");
+Check(NativeHudLayout.Snap(24, 1920, 700, 0) == (24f, NativeHudLayout.Guide.None) &&
+    NativeHudLayout.Snap(-40, 1920, 700, 0).Position == 20, "Bypassing snap also bypassed safe area");
+Check(NativeHudLayout.Snap(34, 900, 840, 30) == (30f, NativeHudLayout.Guide.Center),
+    "Overlapping snap zones missed the nearest guide");
 
 // Exact-fit margins leave no room for movement; undersized viewports use safe fallback positions.
 Near(NativeHudLayout.FitScale(2, 1920, 1080, 1880, 1040), 1, "Exact fit on both axes");

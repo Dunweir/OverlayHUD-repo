@@ -54,8 +54,8 @@ namespace OverlayHUD
             map = map.Replace('\r', ' ').Replace('\n', ' ').Trim();
             const string prefix = "Level - ";
             if (map.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) map = map.Substring(prefix.Length).Trim();
-            activeLanguage = language == "en" ? "en" : "ru";
-            string label = activeLanguage == "en" ? "Level" : "Уровень";
+            activeLanguage = NativeHudLanguage.Normalize(language);
+            string label = NativeHudLanguage.Text(activeLanguage, "Level");
             lines.Add(start.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " " + label + " "
                 + Math.Floor(level).ToString(CultureInfo.InvariantCulture) + " "
                 + (string.IsNullOrWhiteSpace(map) ? "?" : map));

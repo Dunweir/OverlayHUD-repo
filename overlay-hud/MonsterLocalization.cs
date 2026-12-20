@@ -15,10 +15,18 @@ namespace OverlayHUD
     public sealed partial class Plugin
     {
         internal static readonly HudNameLocalization LocalizedHudNames = new HudNameLocalization();
+        private readonly HashSet<string> requestedHudLanguages = new HashSet<string>();
 
         private IEnumerator SyncMonsterLocalization()
         {
-            LocalizedHudNames.Clear();
+            if (requestedHudLanguages.Count == 0) LocalizedHudNames.Clear();
+            // Record requests before yielding. A quick language switch can start another
+            // load while earlier tables are still needed by the current level's timestamps.
+            var languages = new List<string>();
+            if (requestedHudLanguages.Add("en")) languages.Add("en");
+            string language = nativeMode ? NativeHudLanguage.Normalize(nativeLanguage.Value) : "ru";
+            if (requestedHudLanguages.Add(language)) languages.Add(language);
+            if (languages.Count == 0) yield break;
             // Explicit locales: never change the game's selected language or mutate a
             // LocalizedAsset's shared LocaleOverride. No synchronous Addressables waits.
             AsyncOperationHandle<LocalizationSettings> initialization;
@@ -38,11 +46,11 @@ namespace OverlayHUD
 
             var loaded = new HashSet<string>();
             // Missing tables/locales must not block the other language or retry forever.
-            for (int attempt = 0; attempt < 6 && loaded.Count < 2; attempt++)
+            for (int attempt = 0; attempt < 6 && loaded.Count < languages.Count; attempt++)
             {
-                foreach (string code in new[] { "en-US", "ru-RU" })
+                foreach (string code in languages)
                 {
-                    if (loaded.Contains(code) || !TryRequestHudTable(code, out var operation)) continue;
+                    if (loaded.Contains(code) || !TryRequestHudTable(NativeHudLanguage.Locale(code), out var operation)) continue;
                     yield return operation;
                     if (!operation.IsValid() || operation.Status != AsyncOperationStatus.Succeeded) continue;
                     var table = operation.Result;
@@ -51,13 +59,13 @@ namespace OverlayHUD
                     var entries = new List<KeyValuePair<string, string>>();
                     foreach (var entry in table.Values)
                         entries.Add(new KeyValuePair<string, string>(entry.Key, entry.Value));
-                    if (LocalizedHudNames.SetTable(code.Substring(0, 2), entries)) loaded.Add(code);
+                    if (LocalizedHudNames.SetTable(code, entries)) loaded.Add(code);
                 }
-                if (loaded.Count < 2 && attempt < 5) yield return new WaitForSecondsRealtime(10f);
+                if (loaded.Count < languages.Count && attempt < 5) yield return new WaitForSecondsRealtime(10f);
             }
             Logger.LogInfo("Loaded official HUD names (ENEMY.* / STATS.UPGRADE.*) for "
-                + loaded.Count + "/2 ru/en locales.");
-            if (loaded.Count < 2)
+                + loaded.Count + "/" + languages.Count + " requested locales (" + string.Join(", ", languages) + ").");
+            if (loaded.Count < languages.Count)
                 Logger.LogWarning("Some HUD localization tables are unavailable; missing names use English/original fallbacks.");
 
 #if !NATIVE_ONLY

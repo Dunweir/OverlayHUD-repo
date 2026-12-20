@@ -43,7 +43,6 @@ namespace OverlayHUD
             internal NativeRoundedPanel Backing;
             internal Mask UpgradeMask;
             internal Shadow IconShadow;
-            internal string TooltipKey;
             internal int Order, Count;
             internal float? GapBefore;
             internal Vector2 TargetPosition;
@@ -65,7 +64,7 @@ namespace OverlayHUD
             headerUpgradePanel = Rect("Upgrades", headerPanel, 0, 0, 0, 0);
             Color amber = HeaderColor(255, 178, 0);
             headerLevel = CreateHeaderPill("Level", headerSummaryPanel, CompactLevelHeight, HeaderColor(255, 178, 0, .16f), 6);
-            headerLevelCaption = CreateHeaderText(headerLevel.Root, 28, "LEVEL", amber);
+            headerLevelCaption = CreateHeaderText(headerLevel.Root, 28, "", amber);
             headerLevelNumber = CreateHeaderText(headerLevel.Root, 48, "0", amber);
             headerTimer = CreateHeaderText(headerLevel.Root, 32, "00:00", HeaderColor(247, 251, 255));
             headerSlash = CreateHeaderText(headerLevel.Root, 37, "/", Color.Lerp(GameLevelColor, Color.black, .1f));
@@ -73,8 +72,8 @@ namespace OverlayHUD
             var separator = headerTimerSeparator.gameObject.AddComponent<RawImage>();
             separator.color = HeaderColor(255, 178, 0, .32f);
             separator.raycastTarget = false;
-            headerMap = CreateHeaderCurrency("MapValue", "MAP", HeaderColor(45, 190, 115, .16f), HeaderColor(156, 255, 192));
-            headerLoss = CreateHeaderCurrency("LostValue", "LOSS", HeaderColor(225, 70, 70, .17f), HeaderColor(255, 154, 154));
+            headerMap = CreateHeaderCurrency("MapValue", HeaderColor(45, 190, 115, .16f), HeaderColor(156, 255, 192));
+            headerLoss = CreateHeaderCurrency("LostValue", HeaderColor(225, 70, 70, .17f), HeaderColor(255, 154, 154));
             currencyGroup = new HeaderItem { Root = Rect("Currency", headerSummaryPanel, 0, 0, 0, 0) };
             CreateCosmeticBoxes();
 
@@ -84,7 +83,6 @@ namespace OverlayHUD
                 float size = Mathf.Clamp(options.UpgradeSize, 20, 64);
                 var item = CreateHeaderPill(UpgradeKeys[i], headerUpgradePanel, size, background, 5);
                 item.Order = i;
-                item.TooltipKey = UpgradeKeys[i];
                 // A rounded backing alone does not clip the rectangular upgrade artwork.
                 item.UpgradeMask = item.Root.gameObject.AddComponent<Mask>();
                 item.UpgradeMask.showMaskGraphic = true;
@@ -123,9 +121,9 @@ namespace OverlayHUD
             }
             var amounts = options.GameStyle ? new List<HeaderItem>() : pills;
             RefreshHeaderCurrency(headerMap, state.MapValue, options.ShowMapValue,
-                options.Translate("КАРТА", "MAP"), availableWidth, amounts);
+                headerText.Map, availableWidth, amounts);
             RefreshHeaderCurrency(headerLoss, state.LostValue, options.ShowLostValue,
-                options.Translate("ПОТЕРЯ", "LOSS"), availableWidth, amounts);
+                headerText.Loss, availableWidth, amounts);
             bool groupVisible = options.GameStyle && amounts.Count > 0;
             currencyGroup.Root.gameObject.SetActive(groupVisible);
             if (groupVisible)
@@ -220,7 +218,7 @@ namespace OverlayHUD
             headerTimer.gameObject.SetActive(options.ShowTimer);
             headerTimerSeparator.gameObject.SetActive(!options.GameStyle && options.ShowLevel && options.ShowTimer);
             headerSlash.gameObject.SetActive(options.GameStyle && options.ShowLevel && options.ShowTimer);
-            string caption = options.Translate("УРОВЕНЬ", "LEVEL");
+            string caption = headerText.Level;
             SetHeaderCaption(headerLevelCaption, caption, 28);
             if (!visible) { headerLevel.Positioned = false; return; }
             double elapsed = now - state.StartedAt;
@@ -280,10 +278,10 @@ namespace OverlayHUD
             headerLevel.Root.sizeDelta = new Vector2(x + 13, levelHeight);
         }
 
-        private HeaderItem CreateHeaderCurrency(string name, string caption, Color background, Color foreground)
+        private HeaderItem CreateHeaderCurrency(string name, Color background, Color foreground)
         {
             var item = CreateHeaderPill(name, headerSummaryPanel, ClassicPriceHeight, background, 6);
-            item.Caption = CreateHeaderText(item.Root, 22, caption, HeaderColor(247, 251, 255, .72f));
+            item.Caption = CreateHeaderText(item.Root, 22, "", HeaderColor(247, 251, 255, .72f));
             item.Number = CreateHeaderText(item.Root, ClassicPriceFontSize, "$0", foreground);
             return item;
         }
@@ -308,17 +306,15 @@ namespace OverlayHUD
                 pills.Add(item);
                 return;
             }
-            if (item.Price != null) item.Price.gameObject.SetActive(false);
             if (item.Icon != null) item.Icon.enabled = false;
             item.Caption.gameObject.SetActive(true);
             SetHeaderCaption(item.Caption, caption, 22);
             SetHeaderFont(item.Number, teko, ClassicPriceFontSize);
             item.Number.color = item == headerLoss ? HeaderColor(255, 154, 154) : HeaderColor(156, 255, 192);
-            item.Number.enabled = true;
-            string value = "$" + amount.ToString("N0", CultureInfo.InvariantCulture);
+            string value = headerText.Price(false, amount);
             item.Number.Value = value;
-            float captionWidth = item.Caption.Measure(caption);
-            float numberWidth = item.Number.Measure(value);
+            float captionWidth = HeaderTextWidth(item.Caption, caption);
+            float numberWidth = StyleText(item.Number, value, ref item.Price, teko, useScanlines: false);
             if (options.WrapValueLabels)
             {
                 float width = Math.Max(captionWidth, numberWidth) + 22;
@@ -339,7 +335,6 @@ namespace OverlayHUD
 
         private void SetHeaderCaption(NativeBitmapText label, string value, float size)
         {
-            // The bundled Teko contains the Russian caption glyphs, just like the web UI.
             SetHeaderFont(label, teko, size);
             label.Value = value;
         }

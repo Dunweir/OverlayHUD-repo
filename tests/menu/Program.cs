@@ -25,16 +25,18 @@ namespace OverlayHUD
         private int frames;
         private static Control[] Visible => NativeMenuUI.Buttons.Where(b => b.Rect.activeInHierarchy).ToArray();
 
-        private void Frame(KeyCode key = KeyCode.None, bool back = false)
+        private void Frame(KeyCode key = KeyCode.None, bool back = false, float seconds = .05f)
         {
-            frames++;
-            Time.realtimeSinceStartup += .05f;
+            Time.frameCount = ++frames;
+            Time.unscaledDeltaTime = seconds;
+            Time.realtimeSinceStartup += seconds;
             SemiFunc.Back = back;
             Input.Down = key;
             UpdateHudShortcuts();
             Input.Down = KeyCode.None;
             TickNativeHud();
             if (hudMenu != null) RefreshHudMenu();
+            TickSettingsTip();
             SemiFunc.Back = false;
             Input.Pressed = false;
             Input.mouseScrollDelta = Vector2.zero;
@@ -50,6 +52,32 @@ namespace OverlayHUD
             }
             Check(nativeState.Monsters.Count == 0 && nativeState.DestroyedItems.Count == 0 && !nativeState.Visible,
                 "Preview leaked into live HUD");
+        }
+
+        private void OpenEditor(float seconds = 1f / 60)
+        {
+            Frame(KeyCode.F5);
+            var page = CurrentPage;
+            Check(page == hudMenu.Page && page.Group.alpha == 0 && page.transform.localPosition == Vector3.zero,
+                "Activation must stay hidden at the resting position until MenuPage.Start");
+            // The game moves the page up by one screen height in Start.
+            float previous = 405;
+            page.transform.localPosition = new Vector3(0, previous, 0);
+            int steps = 0;
+            while (page.disableIntroAnimation && steps < 40)
+            {
+                Frame(seconds: seconds);
+                var position = page.transform.localPosition;
+                if (seconds == 1f / 60 && steps == 0) Check(Close(position.y, 135), "First step differs from game settings at 60 FPS");
+                if (seconds == 1f / 60 && steps == 2) Check(Close(position.y, 15), "Editor still easing in after 50 ms");
+                if (seconds == 1f / 144 && steps == 0) Check(Close(position.y, 292.5f), "First step differs from game settings at 144 FPS");
+                Check(page.Group.alpha == 1 && position.x == 0 && position.y >= 0 && position.y < previous,
+                    "Editor did not slide down from the top");
+                previous = position.y;
+                steps++;
+            }
+            Check(steps > 1 && steps * seconds <= .15f && previous == 0 && !page.disableIntroAnimation,
+                "Editor skipped the slide or kept controls locked after settling");
         }
 
         private void Click(string caption, int index = 0, bool zoomButton = false)
@@ -74,6 +102,10 @@ namespace OverlayHUD
             Check(CurrentPage == lobby, "Old shortcut still opens the editor after a config reload");
             Frame(KeyCode.F8);
             Check(hudMenu != null && CurrentPage == hudMenu.Page, "Configured shortcut did not open the editor");
+            Frame(seconds: .25f);
+            Check(CurrentPage.transform.localPosition.y > 0, "A long frame skipped the opening slide");
+            Visible.Single(b => b.Caption == "Only Level").Click();
+            Check(nativePreset.Value == "Default", "A moving button received a click");
             Frame(KeyCode.F8);
             Check(CurrentPage == lobby, "Configured shortcut did not close the editor");
 
@@ -89,6 +121,32 @@ namespace OverlayHUD
             openMenuKey.Value = "F5";
         }
 
+        private void TestLanguages()
+        {
+            Click("English");
+            Check(Visible.Length == 22, "Expected 21 language buttons and Back");
+            Frame(back: true);
+            Check(nativeLanguage.Value == "en" && Visible.Any(b => b.Caption == "Appearance"), "Esc didn't cancel language selection");
+            string preset = nativePreset.Value;
+            foreach (string code in NativeHudLanguage.Codes)
+            {
+                Click(NativeHudLanguage.Name(nativeLanguage.Value));
+                Click(NativeHudLanguage.Name(code));
+                Check(nativeLanguage.Value == code && NativeHud.Preview.Options.Language == code
+                    && nativePreset.Value == preset && File.ReadAllText(Config.ConfigFilePath).Contains("Language = " + code),
+                    $"Language or preset didn't persist for {code}");
+                foreach (string tab in new[] { "Presets", "Layout", "Information", "Monsters", "Effects", "Upgrades", "Appearance" })
+                {
+                    Click(NativeHudLanguage.Text(code, tab));
+                    if (tab == "Upgrades")
+                        Check(Visible.Any(b => b.Caption == "-  " + NativeHudLanguage.Text(code, "Upgrade.strength")),
+                            $"Lost upgrade label or selection for {code}");
+                }
+            }
+            Click(NativeHudLanguage.Name(nativeLanguage.Value));
+            Click("Русский");
+        }
+
         internal void TestEditor(string path)
         {
             Config = new ConfigFile(path, false);
@@ -96,6 +154,7 @@ namespace OverlayHUD
             showDetectionBar = BindNativeToggle("Detection", "ShowDetectionBar", true, "", 100);
             InitializeNativeHud();
             nativeLanguage.Value = "en";
+            TestSettingsTip();
             nativeEnabled.Value = false;
             var lobby = MenuPage.Open(MenuPageIndex.Lobby);
             TestShortcuts(path, lobby);
@@ -106,11 +165,13 @@ namespace OverlayHUD
             Frame(KeyCode.F5);
             MenuPageTwoOptions.instance = false;
             Check(CurrentPage == lobby, "Opened over a text field or dialog");
-            Frame(KeyCode.F5);
+            OpenEditor();
             var editor = CurrentPage;
             Check(editor.underneath == lobby && nativeHud.Suppressed && NativeHud.Preview.Options.Enabled &&
                 !nativeEnabled.Value, "Preview or page stack incorrect");
             TestZoom();
+            TestHudDrag();
+            TestAlertControls();
             Click("Only Level");
             Check(!NativeHud.Preview.Options.ShowMonsters && nativeScale.Value == 1.15f, "Preset not applied live");
             Click("Save");
@@ -164,7 +225,7 @@ namespace OverlayHUD
             Frame(back: true);
             Check(CurrentPage == editor && NativeHud.Preview.Viewport != null, "Back didn't restore editor");
             Click("Appearance");
-            Click("English");
+            TestLanguages();
             foreach (string tab in new[] { "Пресеты", "Внешний вид", "Раскладка", "Информация", "Монстры", "Эффекты", "Улучшения" })
                 Click(tab);
             Click("-  Сила");
@@ -180,7 +241,7 @@ namespace OverlayHUD
             Check(!nativeHud.Suppressed && !nativeEnabled.Value, "Master visibility changed");
 
             // Closing with Esc should remember Monsters. A callback from the previous page must not change it.
-            Frame(KeyCode.F5);
+            OpenEditor();
             Check(Visible.Count(b => b.Caption is "Вкл" or "Выкл") == 9, "Esc lost the Monsters tab");
             string unchanged = File.ReadAllText(path);
             foreach (string tab in new[] { "Улучшения", "Информация", "Пресеты", "Эффекты", "Внешний вид", "Монстры", "Раскладка" })
@@ -190,16 +251,16 @@ namespace OverlayHUD
                 if (tab == "Раскладка") Click("Во весь экран");
                 Frame(KeyCode.F5);
                 Check(CurrentPage == lobby, "F5 did not close the editor");
-                Frame(KeyCode.F5);
+                OpenEditor();
                 Check(Visible.Select(b => b.Caption).SequenceEqual(expected), $"F5 failed to restore {tab}");
             }
             Click("Назад   Esc");
-            Frame(KeyCode.F5);
+            OpenEditor();
             Check(Visible.Any(b => b.Caption == "75%"), "Back button lost the Layout tab");
             ResetHudMenuForLevel();
             Check(hudMenu == null && NativeHud.Preview.Disposed, "Level load left the old editor open");
-            Frame(KeyCode.F5);
-            Check(Visible.Any(b => b.Caption == "Only Level"), "New level did not start on Presets");
+            OpenEditor();
+            Check(Visible.Any(b => b.Caption == "Только уровень"), "New level did not start on Presets");
             Check(File.ReadAllText(path) == unchanged, "Tab navigation changed the saved configuration");
             Click("Улучшения");
             Frame(KeyCode.F5);
@@ -208,9 +269,9 @@ namespace OverlayHUD
             foreach (var page in new[] { MenuPageIndex.Escape, MenuPageIndex.Main })
             {
                 var previous = MenuPage.Open(page);
-                Frame(KeyCode.F5);
+                OpenEditor(page == MenuPageIndex.Escape ? 1f / 30 : 1f / 144);
                 Check(CurrentPage.underneath == previous, "Wrong parent page");
-                Check(Visible.Any(b => b.Caption == "Only Level"), "Closed editor kept its tab across levels");
+                Check(Visible.Any(b => b.Caption == "Только уровень"), "Closed editor kept its tab across levels");
                 Check(NativeHud.Preview.Zoom.Factor == 1, "Zoom leaked into a new menu session");
                 Frame(KeyCode.F5);
                 Check(CurrentPage == previous, "Failed to restore parent");
@@ -220,7 +281,7 @@ namespace OverlayHUD
             Frame(KeyCode.F5);
             Check(!CurrentPage, "Opened while loading");
             GameDirector.instance.currentState = GameDirector.gameState.Main;
-            Frame(KeyCode.F5);
+            OpenEditor();
             Check(CurrentPage && !CurrentPage.underneath, "In-run editor failed");
             MenuManager.instance.current = null;
             Frame();

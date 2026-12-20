@@ -15,6 +15,7 @@
     <EmbeddedResource Include="../../overlay-hud/NativeAssets/teko-atlas.json" LogicalName="AlertTekoAtlas.json" />
     <Compile Include="../../overlay-hud/NativeHudOptions.cs" Link="NativeHudOptions.cs" />
     <Compile Include="../../overlay-hud/NativeHudLanguage.cs" Link="NativeHudLanguage.cs" />
+    <EmbeddedResource Include="../../overlay-hud/Languages/*.json" WithCulture="false" LogicalName="OverlayHUD.Languages.%(Filename)%(Extension)" />
     <None Include="../../overlay-hud/Plugin.Native.cs" Link="Plugin.Native.source" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../overlay-hud/NativeTimestampWriter.cs" Link="NativeTimestampWriter.cs" />
         <Compile Include="../../overlay-hud/HudNameLocalization.cs" Link="HudNameLocalization.cs" />

@@ -13,7 +13,6 @@ namespace OverlayHUD
         internal NativeHudPreview(double now)
         {
             start = now;
-            nextAlert = now + 1;
             State.Apply("level", "{\"level\":7}", now - 194);
             State.Apply("map-value", "{\"value\":42500,\"lost\":2800}", now);
             State.CosmeticBoxes = new NativeCosmeticBoxes(6, 0);
@@ -36,7 +35,7 @@ namespace OverlayHUD
             foreach (int id in new[] { 1, 5, 6, 8 }) State.Apply("monster-seen", "{'id':" + id + "}", now);
         }
 
-        internal void Advance(double now, string language)
+        internal void Advance(double now, string language, bool showAlerts)
         {
             double elapsed = now - start;
             var target = State.Monsters[6];
@@ -44,10 +43,18 @@ namespace OverlayHUD
             target.Detection = (int)Math.Min(100, 25 * (elapsed % 6));
             var dead = State.Monsters[5];
             if (dead.RespawnAt <= now) dead.RespawnAt = now + dead.RespawnDuration;
-            if (now < nextAlert) return;
-            nextAlert = now + 10;
-            State.Apply("item-destroyed", language == "ru"
-                ? "{'player':'Alex','item':'Ваза'}" : "{'player':'Alex','item':'Vase'}", now);
+            if (!showAlerts)
+            {
+                nextAlert = 0;
+                return;
+            }
+            // Keep a single example available for positioning, even just after enabling alerts.
+            if (now >= nextAlert)
+            {
+                nextAlert = now + NativeAlertLifetime.ShowDuration;
+                State.Apply("item-destroyed", "{'player':'Alex','item':'Vase'}", now);
+            }
+            State.DestroyedItems[State.DestroyedItems.Count - 1].Item = NativeHudLanguage.Text(language, "Vase");
         }
     }
 }

@@ -7,7 +7,7 @@ namespace OverlayHUD
     internal sealed class HudNameLocalization
     {
         // HUD shared keys verified in REPO_Data/StreamingAssets/aa/StandaloneWindows64/
-        // localization-assets-shared_assets_all.bundle. Values come from HUD_en-US/HUD_ru-RU
+        // localization-assets-shared_assets_all.bundle. Values come from HUD_<locale>
         // at runtime, not hand-written translations. Keep canonical HUD identities stable.
         private static readonly Dictionary<string, string> MonsterKeys = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -81,7 +81,7 @@ namespace OverlayHUD
 
         internal bool SetTable(string language, IEnumerable<KeyValuePair<string, string>> entries)
         {
-            if ((language != "en" && language != "ru") || entries == null) return false;
+            if (!NativeHudLanguage.Supported(language) || entries == null) return false;
             var names = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var entry in entries)
             {
@@ -112,12 +112,12 @@ namespace OverlayHUD
         private string Name(string key, string language, string fallback)
         {
             // Use the configured HUD language, never the game's selected locale.
-            if (tables.TryGetValue(language == "en" ? "en" : "ru", out var localized)
+            if (tables.TryGetValue(NativeHudLanguage.Normalize(language), out var localized)
                 && localized.TryGetValue(key, out string value)) return value;
             // A timestamp can finalize before the requested HUD table finishes loading.
-            if (key == "ENEMY.SNATCHER") return language == "en" ? "Pony" : "Пони";
+            if (key == "ENEMY.SNATCHER" && language == "ru") return "Пони";
             if (tables.TryGetValue("en", out var english) && english.TryGetValue(key, out value)) return value;
-            return fallback;
+            return key == "ENEMY.SNATCHER" ? "Pony" : fallback;
         }
 
         internal Dictionary<string, Dictionary<string, string>> EnemyNames() => ExportNames("ENEMY.");

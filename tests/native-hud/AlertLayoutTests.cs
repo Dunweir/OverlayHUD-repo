@@ -35,6 +35,13 @@ internal static class AlertLayoutTests
         Near(shortLine.ActionX - shortLine.PlayerX - shortLine.PlayerWidth, 8, "Player/action flex gap changed");
         Near(shortLine.ItemX - shortLine.ActionX - shortLine.ActionWidth, 8, "Action/item flex gap changed");
         Near(shortLine.Width - shortLine.ItemX - shortLine.ItemWidth, 18, "Right padding changed");
+        foreach (string language in new[] { "ja", "ko", "tr", "ar" })
+        {
+            var line = NativeAlertLayout.BuildLine("Alex", NativeHudLanguage.Text(language, "Destroyed"),
+                NativeHudLanguage.Text(language, "Vase"), 1900, Measure, language: language);
+            Check(language == "ar" ? line.PlayerX > line.ActionX && line.ActionX > line.ItemX
+                : line.ActionLast && line.PlayerX < line.ItemX && line.ItemX < line.ActionX, "Wrong alert order for " + language);
+        }
         var longLine = NativeAlertLayout.BuildLine(new string('W', 60), "destroyed", new string('W', 80), 1900, Measure);
         Check(longLine.Width > 640, "Long alerts retained the old arbitrary width cap");
 
@@ -85,6 +92,20 @@ internal static class AlertLayoutTests
         Check(NativeAlertLayout.Place(300, 800, 150, 100, 20, 600, 90, 1).Below,
             "Neither side fits: failed to choose the larger lower space");
 
+        foreach (float panelTop in new[] { 20f, 800f })
+        {
+            var screen = NativeAlertLayout.Anchor(1920, 1080, 100, panelTop, 600, 200, true, .1f);
+            Check(screen == (.5f, .5f, false), "Screen anchor followed the HUD or stacked down at the bottom");
+            var hud = NativeAlertLayout.Anchor(1920, 1080, 500, panelTop, 600, 200, false, 0);
+            var row = NativeAlertLayout.Place(300, 1920, 1080, 500, panelTop, 600, 200, 1);
+            Near(NativeAlertLayout.Position(hud.X, 0, 1920, 300), row.X, "Zero offset moved alert horizontally");
+            Near(NativeAlertLayout.Position(hud.Y, 0, 1080, row.Height), row.Y, "Zero offset moved alert vertically");
+        }
+        Near(NativeAlertLayout.Position(.5f, -.1f, 1920, 300), 618, "Leftward shift failed");
+        Near(NativeAlertLayout.Position(.5f, .1f, 1080, 40), 628, "Downward shift failed");
+        Near(NativeAlertLayout.Position(.5f, 1, 1080, 40), 1020, "Row escaped bottom safe margin");
+        Near(NativeAlertLayout.Position(.1f, -1, 1920, 300), 20, "Row escaped left safe margin");
+
         // Include extreme aspect ratios, requested scales and all edge alignments.
         foreach (var viewport in new[] { (1920, 1080), (3440, 1440), (800, 1200), (320, 200) })
         foreach (float requested in new[] { .5f, 1, 2 })
@@ -100,8 +121,8 @@ internal static class AlertLayoutTests
                 NativeAlertLayout.AvailableWidth(vw), Measure);
             var position = NativeAlertLayout.Place(line.Width, vw, vh,
                 (vw - 600) * alignment, (vh - 400) * vertical, 600, 400, opacity);
-            Check(position.X >= 2 && position.Y >= 2 && position.X + position.Width <= vw - 2 + .001f
-                && position.Y + position.Height <= vh - 2 + .001f, "Animated/scaled alert escaped viewport");
+            Check(position.X >= 20 && position.Y >= 20 && position.X + position.Width <= vw - 20 + .001f
+                && position.Y + position.Height <= vh - 20 + .001f, "Animated/scaled alert escaped safe area");
         }
         foreach (float size in new[] { 0f, 1, 3, 4, 10, 30 })
         {

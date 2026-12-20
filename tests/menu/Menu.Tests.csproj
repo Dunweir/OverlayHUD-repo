@@ -7,10 +7,12 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="BepInEx" HintPath="../../overlay-hud/lib/BepInEx.dll" />
+    <EmbeddedResource Include="../../overlay-hud/Languages/*.json" WithCulture="false" LogicalName="OverlayHUD.Languages.%(Filename)%(Extension)" />
     <Compile Include="../../overlay-hud/Plugin.Native.cs;../../overlay-hud/Plugin.Menu*.cs" />
     <Compile Include="../../overlay-hud/NativePresetManager.cs;../../overlay-hud/NativeTimestampWriter.cs" />
     <Compile Include="../../overlay-hud/NativeHudPreview.cs;../../overlay-hud/NativeHudOptions.cs;../../overlay-hud/NativeHudState.cs" />
     <Compile Include="../../overlay-hud/NativePreviewZoom.cs" />
+    <Compile Include="../../overlay-hud/NativeAlertLayout.cs;../../overlay-hud/NativeHudLayout.cs" />
     <Compile Include="../../overlay-hud/NativeCosmeticBoxes.cs;../../overlay-hud/NativeHudLanguage.cs;../../overlay-hud/HudNameLocalization.cs" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>

@@ -46,6 +46,8 @@ namespace OverlayHUD
             Y += dy;
         }
 
+        internal void StopFollowingHud() => followHud = false;
+
         internal void Fit(float frameWidth, float frameHeight, float viewWidth, float viewHeight,
             float centerX, float centerY, float width, float height)
         {

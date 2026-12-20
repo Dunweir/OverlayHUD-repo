@@ -178,7 +178,7 @@ namespace OverlayHUD
             if (gameUIEffectsStatus == status) return;
             gameUIEffectsStatus = status;
             string message = status == GameUIEffectsStatus.Active
-                ? "Native HUD game UI effects active: using the game's lower-resolution UI rendering; hover tooltips disabled."
+                ? "Native HUD game UI effects active: using the game's lower-resolution UI rendering."
                 : status == GameUIEffectsStatus.Unavailable
                     ? "Native HUD game UI effects unavailable: using the normal HUD; retrying every 0.5 seconds."
                     : "Native HUD game UI effects disabled: using the normal HUD.";

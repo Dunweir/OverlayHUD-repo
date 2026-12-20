@@ -9,11 +9,12 @@ namespace OverlayHUD
         internal const float FontSize = 26, PaddingX = 18, PaddingTop = 6;
         internal const float Height = FontSize + PaddingTop + 5, Radius = 7, Gap = 8;
         internal const float HudGap = 14, Slide = 6, Transition = .25f;
-        private const float ScreenMargin = 2;
+        private const float ScreenMargin = NativeHudLayout.SafeMargin;
 
         internal struct Line
         {
             internal string Player, Action, Item;
+            internal bool ActionLast;
             internal float Width, PlayerX, ActionX, ItemX;
             internal float PlayerWidth, ActionWidth, ItemWidth;
         }
@@ -27,10 +28,10 @@ namespace OverlayHUD
         internal static float AvailableWidth(float viewportWidth) => Math.Max(0, viewportWidth - ScreenMargin * 2);
 
         internal static Line BuildLine(string player, string action, string item, float availableWidth, Func<string, float> measure,
-            float trailingWidth = 0)
+            float trailingWidth = 0, string language = "en")
         {
             player = player.ToUpperInvariant();
-            action = action.ToUpperInvariant();
+            action = action.ToUpper(NativeHudLanguage.NumberCulture(language));
             item = item.ToUpperInvariant();
             float prefix = FontSize + measure(" ");
             float fixedWidth = PaddingX * 2 + prefix + Gap * 2 + trailingWidth;
@@ -44,7 +45,7 @@ namespace OverlayHUD
             float playerWidth = measure(player);
             item = FitText(item, Math.Max(0, namesBudget - playerWidth), measure);
             float itemWidth = measure(item);
-            return new Line
+            var line = new Line
             {
                 Player = player, Action = action, Item = item,
                 Width = Math.Max(0, Math.Min(availableWidth, fixedWidth + playerWidth + actionWidth + itemWidth)),
@@ -53,6 +54,20 @@ namespace OverlayHUD
                 ItemX = PaddingX + prefix + playerWidth + Gap + actionWidth + Gap,
                 PlayerWidth = playerWidth, ActionWidth = actionWidth, ItemWidth = itemWidth
             };
+            // TMP shapes each span independently. Arrange the spans in reading order.
+            if (language == "ar")
+            {
+                line.ItemX = PaddingX + prefix;
+                line.ActionX = line.ItemX + itemWidth + Gap;
+                line.PlayerX = line.ActionX + actionWidth + Gap;
+            }
+            else if (language == "ja" || language == "ko" || language == "tr")
+            {
+                line.ActionLast = true;
+                line.ItemX = line.PlayerX + playerWidth + Gap;
+                line.ActionX = line.ItemX + itemWidth + Gap;
+            }
+            return line;
         }
 
         internal static string FitText(string value, float width, Func<string, float> measure)
@@ -89,6 +104,21 @@ namespace OverlayHUD
                 Y = Clamp(y, marginY, viewportHeight - height - marginY),
                 Width = width, Height = height, Below = placeBelow
             };
+        }
+
+        // Store the centre of one row as fractions of the viewport for the whole burst.
+        internal static (float X, float Y, bool Below) Anchor(float viewportWidth, float viewportHeight,
+            float panelLeft, float panelTop, float panelWidth, float panelHeight, bool anchorToScreen, float offsetY)
+        {
+            if (anchorToScreen) return (.5f, .5f, offsetY <= 0);
+            var row = Place(0, viewportWidth, viewportHeight, panelLeft, panelTop, panelWidth, panelHeight, 1);
+            return (row.X / viewportWidth, (row.Y + row.Height / 2) / viewportHeight, row.Below);
+        }
+
+        internal static float Position(float anchor, float offset, float viewport, float size)
+        {
+            float margin = Math.Min(ScreenMargin, (viewport - size) / 2);
+            return Clamp((anchor + offset) * viewport - size / 2, margin, viewport - size - margin);
         }
 
         internal static float Opacity(double elapsed, bool animations)

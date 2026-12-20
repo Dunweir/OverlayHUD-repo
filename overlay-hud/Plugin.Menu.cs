@@ -20,13 +20,24 @@ namespace OverlayHUD
         private static bool DialogOpen => MenuPageTwoOptions.instance || MenuPagePopUp.instance ||
             MenuPagePopUpTextInput.instance;
 
+        private static bool MenuReady => MenuManager.instance && MenuHolder.instance &&
+            InputManager.instance && GameDirector.instance && GameUiFields.CurrentMenuPage != null;
+
+        private bool CanOpenHudMenu(MenuPage current)
+        {
+            // Don't interrupt key capture, other mods' pages, loading or results.
+            if (closingHudPage || DialogOpen || !SemiFunc.NoTextInputsActive()) return false;
+            if (!current) return GameDirector.instance.currentState == GameDirector.gameState.Main;
+            return current.menuPageIndex == MenuPageIndex.Main || current.menuPageIndex == MenuPageIndex.Lobby ||
+                current.menuPageIndex == MenuPageIndex.Escape;
+        }
+
         private void UpdateHudMenu(bool toggle)
         {
             if (!toggle && hudMenu == null) return;
             try
             {
-                if (!MenuManager.instance || !MenuHolder.instance || !InputManager.instance ||
-                    !GameDirector.instance || GameUiFields.CurrentMenuPage == null)
+                if (!MenuReady)
                 {
                     CloseHudMenu();
                     return;
@@ -42,13 +53,10 @@ namespace OverlayHUD
                     return;
                 }
 
-                if (closingHudPage || DialogOpen || !SemiFunc.NoTextInputsActive()) return;
-                // Don't interrupt key capture, other mods' pages, loading or results.
-                if (!current && GameDirector.instance.currentState != GameDirector.gameState.Main) return;
-                if (current && current.menuPageIndex != MenuPageIndex.Main &&
-                    current.menuPageIndex != MenuPageIndex.Lobby && current.menuPageIndex != MenuPageIndex.Escape) return;
+                if (!CanOpenHudMenu(current)) return;
                 hudMenu = new HudMenu(this);
                 hudMenu.Open(current);
+                DismissSettingsTip(seen: true);
                 GameDirector.instance.SetDisableEscMenu(.12f);
             }
             catch (Exception error) { HudMenuError(error); }
@@ -128,9 +136,11 @@ namespace OverlayHUD
             private readonly NativeHudPreview example = new NativeHudPreview(Time.realtimeSinceStartup);
             private readonly NativePreviewZoom zoom = new NativePreviewZoom();
             private NativeHud preview;
-            private RectTransform editor, previewFrame, viewport, previewBack;
-            private Vector2? dragFrom;
-            private bool fullScreen;
+            private RectTransform editor, previewFrame, viewport, previewBack, languagePicker;
+            private CanvasGroup openingGroup;
+            private int openingFrame;
+            private float openingOffset;
+            private bool fullScreen, choosingLanguage;
             private int tabCount;
             private string confirming;
             internal MenuPage Page { get; private set; }
@@ -138,7 +148,7 @@ namespace OverlayHUD
 
             internal HudMenu(Plugin plugin) => mod = plugin;
 
-            private string T(string ru, string en) => mod.nativeLanguage.Value == "ru" ? ru : en;
+            private string T(string key) => NativeHudLanguage.Text(mod.nativeLanguage.Value, key);
 
             private void Label(Transform parent, int x, int y, int w, int h, int size, Func<string> caption,
                 TextAlignmentOptions align = TextAlignmentOptions.MidlineLeft, bool dim = false)
@@ -155,7 +165,7 @@ namespace OverlayHUD
                 {
                     try
                     {
-                        if (mod.hudMenu != this || !Page || CurrentPage != Page || DialogOpen ||
+                        if (mod.hudMenu != this || !Page || openingGroup != null || CurrentPage != Page || DialogOpen ||
                             (enabled != null && !enabled())) return;
                         click();
                         mod.menuDirty = true;
@@ -176,38 +186,59 @@ namespace OverlayHUD
                 ui.Panel(editor, 345, 50, 352, 269);
                 Page.menuHeader = ui.Text(editor, 24, 360, 146, 34, 32, heading: true);
                 Page.menuHeader.text = "OverlayHUD";
-                Label(editor, 177, 360, 287, 34, 21, () => T("Пресет   ", "Preset   ") + mod.nativePreset.Value);
+                Label(editor, 177, 360, 287, 34, 21, () => T("Preset") + "   " + PresetName(mod.nativePreset.Value));
                 Button(editor, 476, 362, 217, 30, 21, () =>
                     (mod.toggleOverlayShortcut.MainKey == KeyCode.None ? "" : mod.toggleOverlayShortcut + "    ") +
-                    (mod.nativeEnabled.Value ? T("HUD включён", "HUD enabled") : T("HUD выключен", "HUD disabled")),
+                    (mod.nativeEnabled.Value ? T("HudOn") : T("HudOff")),
                     () => mod.nativeEnabled.Value = !mod.nativeEnabled.Value, () => mod.nativeEnabled.Value);
                 BuildPreview();
                 BuildSettings();
-                Button(editor, 20, 12, 118, 29, 21, () => T("Назад   Esc", "Back   Esc"), Back);
-                Label(editor, 148, 12, 286, 29, 18, () => T("Автосохранение включено", "Changes save automatically"), dim: true);
-                Label(editor, 438, 12, 255, 29, 18, () => T("Игра продолжается", "The game keeps running"),
+                Button(editor, 20, 12, 118, 29, 21, () => T("Back") + "   Esc", Back);
+                Label(editor, 148, 12, 286, 29, 18, () => T("AutoSave"), dim: true);
+                Label(editor, 438, 12, 255, 29, 18, () => T("Running"),
                     TextAlignmentOptions.MidlineRight);
                 mod.menuDirty = true;
                 Refresh();
-                // Awake discovers the selection box and button parents. Start uses this
-                // resting position for the stock page transition after OnEnable resets it.
+                // MenuPage.Start records the resting position and exit target on the next
+                // frame. Keep the newly activated page invisible until it has done so.
+                Page.disableIntroAnimation = true;
                 Page.gameObject.SetActive(true);
                 Page.transform.localPosition = Vector3.zero;
+                openingGroup = Page.GetComponent<CanvasGroup>();
+                openingGroup.alpha = 0;
+                openingFrame = Time.frameCount;
+                openingOffset = editor.rect.height;
+            }
+
+            private void AdvanceOpening()
+            {
+                if (openingFrame == Time.frameCount) return;
+                openingFrame = Time.frameCount;
+                // Match MenuPage.StateOpening's lerp and settling distance. Cap the step
+                // so a slow frame building the menu cannot consume the entire slide.
+                float step = Math.Min(40f * Time.unscaledDeltaTime, .8f);
+                openingOffset *= 1f - step;
+                if (openingOffset < .8f) openingOffset = 0;
+                Page.transform.localPosition = new Vector3(0, openingOffset, 0);
+                openingGroup.alpha = 1;
+                if (openingOffset > 0) return;
+                Page.disableIntroAnimation = false;
+                openingGroup = null;
             }
 
             private void BuildPreview()
             {
-                Label(editor, 35, 278, 60, 30, 22, () => T("Пример", "Preview"));
+                Label(editor, 35, 278, 60, 30, 22, () => T("Preview"));
                 Button(editor, 98, 279, 27, 28, 22, () => "-", () => zoom.Step(-1),
                     enabled: () => zoom.Factor > 1, repeat: true);
                 Button(editor, 128, 279, 42, 28, 19, () => zoom.Factor.ToString("0.#", CultureInfo.InvariantCulture) + "x",
                     zoom.Reset, () => zoom.Factor > 1);
                 Button(editor, 173, 279, 27, 28, 22, () => "+", () => zoom.Step(1),
                     enabled: () => zoom.Factor < NativePreviewZoom.Maximum, repeat: true);
-                Button(editor, 204, 279, 118, 28, 19, () => T("Во весь экран", "Full screen"), () =>
+                Button(editor, 204, 279, 118, 28, 19, () => T("FullScreen"), () =>
                 {
                     confirming = null;
-                    dragFrom = null;
+                    CancelPreviewDrag();
                     fullScreen = true;
                 });
                 previewFrame = NativeMenuUI.Group(editor, "Preview", 34, 107, 288, 162);
@@ -220,40 +251,14 @@ namespace OverlayHUD
                 viewport.anchoredPosition = Vector2.zero;
                 previewBack = NativeMenuUI.Group(Page.transform, "Back", 0, 0, 190, 31);
                 ui.Panel(previewBack, 0, 0, 190, 31);
-                Button(previewBack, 4, 2, 182, 27, 19, () => T("К настройкам   Esc", "Settings   Esc"), Back);
+                Button(previewBack, 4, 2, 182, 27, 19, () => T("Settings") + "   Esc", Back);
                 preview = new NativeHud(example.State, mod.GetNativeOptions(), assets: mod.nativeHud);
-            }
-
-            private void UpdatePreviewInput()
-            {
-                if (!Input.GetMouseButton(0)) dragFrom = null;
-                float wheel = Input.mouseScrollDelta.y;
-                bool pressed = Input.GetMouseButtonDown(0);
-                if (wheel == 0 && !pressed && !dragFrom.HasValue) return;
-
-                // Use the same coordinates as the game's menu buttons, including
-                // the UI camera and letterboxing on non-16:9 displays.
-                Vector2 mouse = SemiFunc.UIMouseGetLocalPositionWithinRectTransform(previewFrame);
-                if (previewFrame.rect.Contains(mouse))
-                {
-                    if (wheel != 0)
-                    {
-                        Vector2 point = mouse - previewFrame.rect.center;
-                        zoom.Step(Math.Sign(wheel), point.x, point.y);
-                        mod.menuDirty = true;
-                    }
-                    if (pressed && zoom.Factor > 1) dragFrom = mouse;
-                }
-                if (dragFrom is Vector2 previous)
-                {
-                    zoom.Pan(mouse.x - previous.x, mouse.y - previous.y);
-                    dragFrom = mouse;
-                }
             }
 
             internal void Back()
             {
-                if (fullScreen) fullScreen = false;
+                if (choosingLanguage) choosingLanguage = false;
+                else if (fullScreen) fullScreen = false;
                 else if (confirming != null) confirming = null;
                 else mod.CloseHudMenu();
                 mod.menuDirty = true;
@@ -261,7 +266,7 @@ namespace OverlayHUD
 
             internal void Suspend()
             {
-                dragFrom = null;
+                CancelPreviewDrag();
                 if (!fullScreen) return;
                 preview.SetPreviewViewport(viewport, zoom);
                 previewBack.gameObject.SetActive(false);
@@ -270,7 +275,8 @@ namespace OverlayHUD
 
             internal void Refresh()
             {
-                if (!fullScreen && previewFrame.gameObject.activeInHierarchy) UpdatePreviewInput();
+                if (openingGroup != null) AdvanceOpening();
+                else if (!fullScreen && previewFrame.gameObject.activeInHierarchy) UpdatePreviewInput();
                 if (mod.menuDirty)
                 {
                     mod.menuDirty = false;
@@ -278,14 +284,15 @@ namespace OverlayHUD
                     var options = mod.GetNativeOptions();
                     preview.Configure(options.ForPreview());
                     preview.SetPreviewViewport(fullScreen ? null : viewport, zoom);
-                    editor.gameObject.SetActive(!fullScreen);
+                    editor.gameObject.SetActive(!fullScreen && !choosingLanguage);
+                    languagePicker.gameObject.SetActive(choosingLanguage);
                     previewBack.gameObject.SetActive(fullScreen);
                     previewBack.anchoredPosition = new Vector2(options.Alignment == "Left" ? 507 : 21,
                         options.AnchorToBottom ? 359 : 14);
                     foreach (var update in bindings) update();
                 }
                 float now = Time.realtimeSinceStartup;
-                example.Advance(now, mod.nativeLanguage.Value);
+                example.Advance(now, mod.nativeLanguage.Value, mod.nativeDestroyedItemAlerts.Value);
                 preview.Tick(now);
             }
 

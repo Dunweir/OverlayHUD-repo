@@ -8,7 +8,7 @@ function Get-PluginMethod([string] $name) {
     if ($end -lt 0) { throw "Method end not found: $name" }
     return $source.Substring($match.Index, $end - $match.Index)
 }
-$methods = @('PhysGrabObjectBreakPostfix', 'PhysGrabObjectDestroyingPrefix', 'ValuableBoxImpactPrefix', 'ReportDestroyedItem', 'SyncMonsterRoster', 'FindKnownMonster', 'Normalize') |
+$methods = @('PhysGrabObjectBreakPostfix', 'PhysGrabObjectDestroyingPrefix', 'ValuableBoxImpactPrefix', 'ReportDestroyedItem', 'SyncMonsterRoster', 'FindKnownMonster', 'Normalize', 'SyncGameUiVisibilityIfChanged') |
     ForEach-Object { Get-PluginMethod $_ }
 $methods += [regex]::Match($source, '(?ms)^        private static readonly Dictionary<string, string> KnownMonsters = .*?^        };').Value
 $harness = @'
@@ -36,6 +36,24 @@ public class PluginRegressionTests
     static void ValuableBoxExplodePrefix(object source) {}
     static readonly HashSet<int> reportedDestroyedItems = new HashSet<int>();
     class Toggle { public bool Value; }
+    class GameObject { public bool activeInHierarchy; }
+    class Behaviour : Component { public bool isActiveAndEnabled = true; }
+    class Transform { public GameObject gameObject = new GameObject(); }
+    class Field
+    {
+        public object Value;
+        public object GetValue(object target) => Value;
+    }
+    static class GameUiFields
+    {
+        public static Field MapInstance = new Field(), MapVisual = new Field(), MoonInstance = new Field(),
+            MoonVisual = new Field(), MenuInstance = new Field(), CurrentMenuPage = new Field(), EscapePageInstance = new Field();
+    }
+    readonly Toggle hideInPauseMenu = new Toggle();
+    bool inPauseMenu, quotaVisible;
+    string lastGameUiFingerprint;
+    bool IsCurrencyUiVisible() => quotaVisible;
+    string PostGameUiVisibility(string json) => json;
     readonly Toggle alwaysShowMonsters = new Toggle();
     bool rosterPublished;
     int rosterStableScans, reports;
@@ -77,6 +95,35 @@ public class PluginRegressionTests
     }
     public static void Run()
     {
+        var ui = Reset();
+        var moon = new GameObject();
+        var map = new Transform();
+        GameUiFields.MapInstance.Value = new Behaviour();
+        GameUiFields.MapVisual.Value = map;
+        GameUiFields.MoonInstance.Value = new Behaviour();
+        GameUiFields.MoonVisual.Value = moon;
+        void CheckHidden(bool hidden, string label)
+        {
+            ui.SyncGameUiVisibilityIfChanged();
+            Check(ui.posts[ui.posts.Count - 1].Contains("\"hidden\":" + (hidden ? "true" : "false")), label);
+        }
+        CheckHidden(false, "Idle MoonUI does not hide HUD");
+        moon.activeInHierarchy = true;
+        CheckHidden(true, "Fullscreen moon hides HUD independently of pause settings");
+        moon.activeInHierarchy = false;
+        CheckHidden(false, "Closing or skipping moon restores HUD");
+        moon.activeInHierarchy = true;
+        map.gameObject.activeInHierarchy = true;
+        CheckHidden(true, "Moon with map hides HUD");
+        moon.activeInHierarchy = false;
+        CheckHidden(true, "Map keeps HUD hidden after moon closes");
+        map.gameObject.activeInHierarchy = false;
+        ui.quotaVisible = true;
+        CheckHidden(true, "Quota keeps HUD hidden after map closes");
+        ui.quotaVisible = false;
+        GameUiFields.MoonInstance = null;
+        CheckHidden(false, "Missing MoonUI does not hide HUD");
+
         foreach (var pair in new Dictionary<string, string> {
             { "Duck", "Apex Predator" }, { "Runner", "Reaper" }, { "Thin Man", "Shadow Child" },
             { "Tumbler", "Chef" }, { "Spinny", "Gambit" }, { "Shadow", "Loom" }, { "Tricycle", "Bella" },

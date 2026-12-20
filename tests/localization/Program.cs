@@ -52,7 +52,7 @@ Check(names.MonsterName("Gnomes", "ru", true, false) == "Гном", "Grouped Gno
 Check(names.MonsterName("Snatcher", "ru", true, false) == "Пони", "Legacy Snatcher identity");
 Check(names.MonsterName("Snatcher", "ru", true, true) == null, "Unknown Snatcher must stay hidden");
 Check(names.MonsterName("Modded Enemy", "ru", true, false) == "Modded Enemy", "Unknown key must not be guessed");
-Check(names.UpgradeName("tumbleLaunch", "de") == "Рывок при кувырке", "Native's default language must remain ru");
+Check(names.UpgradeName("tumbleLaunch", "de") == "Tumble Launch", "Unloaded locale must use English");
 Check(names.EnemyNames().Count == monsters.Count, "Desktop payload includes upgrade labels");
 Check(names.EnemyNames().All(e => e.Value.Count == 2), "Desktop lost a language");
 Check(names.UpgradeNames().Count == upgrades.Count, "Desktop upgrade export count");
@@ -79,7 +79,7 @@ names.SetTable("ru", russian);
 Check(names.MonsterName("Banger", "ru", true, false) == "New official English name", "Blank Russian entry must use English");
 Check(names.UpgradeName("tumbleLaunch", "ru") == "Tumble Launch", "Null Russian upgrade fallback");
 Check(names.UpgradeName("extraJump", "ru") == "Extra Jump", "Raw localization key leaked");
-Check(!names.SetTable("de", Table("en")) && !names.SetTable("ru", null)
+Check(!names.SetTable("unsupported", Table("en")) && !names.SetTable("ru", null)
     && !names.SetTable("ru", new Dictionary<string, string> { ["OTHER"] = "ignored" }), "Invalid table accepted");
 Check(names.UpgradeName("health", "ru") == "Здоровье", "Invalid update discarded good cache");
 names.Clear();
@@ -120,6 +120,46 @@ Check(!sync.MoveNext(), "Native must finish after loading, without desktop polli
 Check(Plugin.LocalizedHudNames.UpgradeName("extraJump", "ru") == "Ещё один прыжок", "Coroutine did not populate Native cache");
 Check(native.Posts.Count == 0 && LocalizationSettings.StringDatabase.Requests.SequenceEqual(new[] { "en-US", "ru-RU" }),
     "Native did HTTP or loaded tables repeatedly");
+
+// Each language has a distinct sentinel, even when two locales share a language.
+foreach (string code in NativeHudLanguage.Codes.Except(new[] { "ru", "en" }))
+{
+    string locale = NativeHudLanguage.Locale(code);
+    LocalizationSettings.StringDatabase.Tables[locale] = new StringTable
+    {
+        Values = new Dictionary<string, string> { ["STATS.UPGRADE.LAUNCH"] = "jump " + locale, ["ENEMY.BANG"] = "enemy " + locale }
+    };
+    native.nativeLanguage.Value = code;
+    Drain(native.Sync());
+    Check(Plugin.LocalizedHudNames.UpgradeName("tumbleLaunch", code) == "jump " + locale
+        && Plugin.LocalizedHudNames.MonsterName("Banger", code, true, false) == "enemy " + locale
+        && Plugin.LocalizedHudNames.MonsterName("Banger", code, false, false) == null
+        && Plugin.LocalizedHudNames.UpgradeName("extraJump", code) == "Extra Jump", "Table mapping or fallback: " + code);
+}
+foreach (string code in NativeHudLanguage.Codes)
+{
+    native.nativeLanguage.Value = code;
+    Check(!native.Sync().MoveNext(), "Loaded language re-requested: " + code);
+    if (code != "en" && code != "ru")
+        Check(Plugin.LocalizedHudNames.MonsterName("Banger", code, true, false) == "enemy " + NativeHudLanguage.Locale(code),
+            "Language switch discarded or mixed up a cached table: " + code);
+}
+Check(LocalizationSettings.StringDatabase.Requests.Count == 21 && native.Posts.Count == 0, "Unexpected table request count");
+
+// Change locale while a table is in flight. Each request must retain its own
+// region and complete independently, without a second English load.
+native = new Plugin(true);
+LocalizationSettings.StringDatabase.Requests.Clear();
+native.nativeLanguage.Value = "zh-CN";
+sync = native.Sync();
+Check(sync.MoveNext() && sync.MoveNext() && sync.MoveNext(), "First localized request didn't start");
+native.nativeLanguage.Value = "zh-TW";
+Drain(native.Sync());
+Drain(sync);
+Check(LocalizationSettings.StringDatabase.Requests.SequenceEqual(new[] { "en-US", "zh-CN", "zh-TW" })
+    && Plugin.LocalizedHudNames.UpgradeName("tumbleLaunch", "zh-CN") == "jump zh-CN"
+    && Plugin.LocalizedHudNames.UpgradeName("tumbleLaunch", "zh-TW") == "jump zh-TW",
+    "Overlapping loads reused a language prefix or cleared another locale");
 
 foreach (string failure in new[] { "missing-locale", "failed-operation", "null-table", "empty-table", "exception" })
 {
@@ -234,18 +274,12 @@ desktop = new Plugin(false);
 Drain(desktop.Sync());
 Check(desktop.Posts.Count == 0, "Empty localization should not start HTTP polling");
 
-// Integration contract: lookup happens after the existing snapshot/visibility gate;
-// no roster lookup or state mutation is added to the tooltip path.
-string tooltips = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "NativeHud.Tooltips.source"));
-int gate = tooltips.IndexOf("if (!tile.Seen || monster == null || !monster.Seen || monster.Unknown", StringComparison.Ordinal);
-int lookup = tooltips.IndexOf("Plugin.LocalizedHudNames.MonsterName(", StringComparison.Ordinal);
-Check(gate >= 0 && lookup > gate && tooltips.Substring(gate, lookup - gate).Contains("continue;"), "Tooltip bypasses seen/unknown gate");
-Check(tooltips.Contains("tile.Seen && monster.Seen, monster.Unknown") && !tooltips.Contains("state.Monsters"), "Tooltip uses hidden roster instead of displayed snapshot");
-Check(tooltips.Contains("Plugin.LocalizedHudNames.UpgradeName(key, options.Language)"), "Upgrade tooltip not wired to localization cache");
 string plugin = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Plugin.source"));
 int activation = plugin.IndexOf("gameplayActive = true;", StringComparison.Ordinal);
-int syncStart = plugin.IndexOf("StartCoroutine(SyncMonsterLocalization());", StringComparison.Ordinal);
+int syncStart = plugin.IndexOf("StartCoroutine(SyncMonsterLocalization());", activation, StringComparison.Ordinal);
 Check(activation >= 0 && syncStart > activation
     && plugin.Substring(activation, syncStart - activation).Contains("if (!hudLocalizationStarted)"),
     "Game localization should first be requested when gameplay is ready");
-Console.WriteLine($"Localization checks passed: {checks} (30 monsters, 12 upgrades, ru/en, fallback, visibility, coroutine and desktop retries).");
+Check(plugin.Contains("nativeMode && hudLocalizationStarted && !requestedHudLanguages.Contains(nativeLanguage.Value)"),
+    "Language switch must load a new table only after localization startup");
+Console.WriteLine($"Localization checks passed: {checks} (30 monsters, 12 upgrades, 21 locales, fallback, visibility, coroutine and desktop retries).");

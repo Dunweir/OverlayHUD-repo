@@ -55,10 +55,11 @@ namespace OverlayHUD
                     return key.Key == "Style" || key.Key == "UseGameUIEffects" || key.Key == "LegacyIcons";
                 case "Detection":
                     return key.Key == "ShowDetectionBar";
+                case "Effects":
+                    return key.Key != "ShowTips";
                 case "Layout":
                 case "Information":
                 case "Monsters":
-                case "Effects":
                 case "Upgrades":
                     return true;
                 default:
@@ -103,7 +104,6 @@ namespace OverlayHUD
                     values["Effects.ShowProximityWaves"] = "false";
                     values["Effects.ShowDamageNumbers"] = "false";
                     values["Effects.ShowDamageFlash"] = "false";
-                    values["Effects.ShowDestroyedItemAlerts"] = "false";
                     if (name == "Only Level")
                     {
                         values["Layout.Scale"] = "1.15";
@@ -117,6 +117,8 @@ namespace OverlayHUD
                     if (!storage.Slots.TryGetValue(name, out var saved)) return new Values(current);
                     // Ignore retired keys and keep new settings at their current values.
                     values = new Values(current);
+                    // Earlier slots only knew top and bottom, even when loaded from a centred layout.
+                    if (defaults.TryGetValue("Layout.CenterVertically", out var center)) values["Layout.CenterVertically"] = center;
                     foreach (var pair in saved)
                         if (entries.ContainsKey(pair.Key)) values[pair.Key] = pair.Value;
                     break;
@@ -148,7 +150,7 @@ namespace OverlayHUD
                 bool firstLoad = previous == null;
                 bool switching = selected != active && (active != null || selected != "Default");
                 var target = new Values(current);
-                var next = new Storage { Version = Math.Max(2, storage.Version), Slots = new Dictionary<string, Values>(storage.Slots) };
+                var next = new Storage { Version = Math.Max(3, storage.Version), Slots = new Dictionary<string, Values>(storage.Slots) };
 
                 if (switching || slot != "None")
                 {
@@ -178,17 +180,19 @@ namespace OverlayHUD
                     // Preserve existing installs and offline edits on launch.
                     var expected = Resolve(selected, current);
                     // Update a changed built-in only if the saved layout still matches its old definition.
-                    string migratedKey = null;
-                    if (firstLoad && selected == "Fair" && storage.Version == 0)
-                        migratedKey = "Monsters.ShowMonsterCounts";
-                    if (firstLoad && selected == "Legacy" && storage.Version < 2)
-                        migratedKey = "Appearance.Style";
+                    bool ChangedDefault(string key)
+                    {
+                        if (!firstLoad) return false;
+                        if (selected == "Fair" && storage.Version == 0 && key == "Monsters.ShowMonsterCounts") return true;
+                        if (selected == "Legacy" && storage.Version < 2 && key == "Appearance.Style") return true;
+                        return storage.Version < 3 && active == selected && (selected == "Default" || selected == "Legacy")
+                            && key == "Effects.ShowDestroyedItemAlerts";
+                    }
                     foreach (var pair in current)
                     {
-                        if (pair.Key == migratedKey) continue;
-                        if (expected[pair.Key] != pair.Value) { selected = "Custom"; break; }
+                        if (expected[pair.Key] != pair.Value && !ChangedDefault(pair.Key)) { selected = "Custom"; break; }
                     }
-                    if (migratedKey != null && selected != "Custom") target[migratedKey] = expected[migratedKey];
+                    if (selected != "Custom") target = expected;
                 }
 
                 if (selected == "Custom") next.Slots["Custom"] = target;

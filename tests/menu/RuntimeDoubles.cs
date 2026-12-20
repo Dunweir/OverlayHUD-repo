@@ -17,18 +17,25 @@ namespace UnityEngine
         internal static bool GetMouseButton(int button) => button == 0 && Held;
         internal static bool GetKey(KeyCode key) => Shift && key == KeyCode.LeftShift;
     }
-    internal static class Time { internal static float realtimeSinceStartup; }
+    internal static class Application { internal static bool isFocused = true; }
+    internal static class Time
+    {
+        internal static float realtimeSinceStartup, unscaledDeltaTime;
+        internal static int frameCount;
+    }
     internal record struct Vector2(float x, float y)
     {
         internal static Vector2 zero => default;
         public static Vector2 operator -(Vector2 a, Vector2 b) => new(a.x - b.x, a.y - b.y);
     }
-    internal record struct Rect(float width, float height)
+    internal record struct Rect(float x, float y, float width, float height)
     {
-        internal Vector2 center => new(width / 2, height / 2);
-        internal bool Contains(Vector2 p) => p.x >= 0 && p.x < width && p.y >= 0 && p.y < height;
+        internal Rect(float width, float height) : this(0, 0, width, height) { }
+        internal Vector2 center => new(x + width / 2, y + height / 2);
+        internal bool Contains(Vector2 p) => p.x >= x && p.x < x + width && p.y >= y && p.y < y + height;
     }
-    internal struct Vector3 { internal static Vector3 zero => default; }
+    internal record struct Vector3(float x, float y, float z) { internal static Vector3 zero => default; }
+    internal class CanvasGroup { internal float alpha = 1; }
     internal record struct Color(float R, float G, float B, float A) { internal static Color white => default; }
     internal class Transform
     {
@@ -70,6 +77,9 @@ namespace OverlayHUD
         internal MenuPageIndex menuPageIndex;
         internal MenuPage underneath;
         internal TextMeshProUGUI menuHeader;
+        internal bool disableIntroAnimation;
+        internal readonly CanvasGroup Group = new();
+        internal T GetComponent<T>() where T : class => Group as T;
         internal readonly Transform transform = new();
         internal Transform gameObject => transform;
         internal static MenuPage Open(MenuPageIndex type, bool onTop = false)
@@ -110,6 +120,8 @@ namespace OverlayHUD
     internal enum InputKey { Back }
     internal static class SemiFunc
     {
+        internal static bool RunIsTutorial() => false;
+        internal static bool RunIsArena() => false;
         internal static bool Back, Typing;
         internal static Vector2 Mouse;
         internal static Vector2 UIMouseGetLocalPositionWithinRectTransform(RectTransform frame) => Mouse - frame.Position;
@@ -126,10 +138,30 @@ namespace OverlayHUD
     {
         internal static KeyboardShortcut Deserialize(string value) => new(Enum.Parse<KeyCode>(value));
         internal bool IsDown() => MainKey != KeyCode.None && MainKey == Input.Down;
+        public override string ToString() => MainKey.ToString();
+    }
+
+    internal sealed class NativeTipPanel
+    {
+        internal static bool Ready = true;
+        internal string Message;
+        internal bool Visible => Message != null;
+        internal bool InMenu;
+        internal float Progress;
+        internal void Show(string message, MenuPageIndex? page) => (Message, InMenu) = (message, page.HasValue);
+        internal void Animate(float progress, float reveal) => Progress = progress;
+        internal void Hide() => Message = null;
     }
 
     internal class NativeMenuUI
     {
+        internal static (NativeHudLayout.Guide X, NativeHudLayout.Guide Y)? VisibleGuides;
+        internal class Guides
+        {
+            internal Guides(RectTransform viewport) { }
+            internal void Show(float scale, NativeHudLayout.Guide x, NativeHudLayout.Guide y) => VisibleGuides = (x, y);
+            internal void Hide() => VisibleGuides = null;
+        }
         internal static Color Dim => default;
         internal Color Accent => default;
         internal static readonly List<Control> Buttons = new();
@@ -167,6 +199,11 @@ namespace OverlayHUD
         internal RectTransform Viewport;
         internal NativePreviewZoom Zoom;
         internal NativeHudOptions Options;
+        internal Rect HudBounds;
+        internal Vector2? PreviewHudPosition;
+        internal Vector2? PreviewAlertOffset;
+        internal (float X, float Y, bool Below) AlertAnchor;
+        internal Rect PreviewAlertBounds;
         internal NativeHud(NativeHudState state, NativeHudOptions options, Action<string> log = null, NativeHud assets = null)
         {
             Options = options;
@@ -179,7 +216,16 @@ namespace OverlayHUD
             Suppressed = suppressed;
             if (Viewport == null) return;
             var frame = ((RectTransform)Viewport.parent).rect;
-            Zoom.Fit(frame.width, frame.height, 1920, 1080, 0, 390, 700, 200);
+            float left = PreviewHudPosition?.x ?? NativeHudLayout.HorizontalOrigin(Options.Alignment, 1920, 700) + Options.OffsetX;
+            float top = PreviewHudPosition?.y ?? NativeHudLayout.ClampY(Options.OffsetY, 1080, 200,
+                Options.AnchorToBottom, Options.CenterVertically);
+            HudBounds = new Rect(610 + NativeHudLayout.ClampX(left - 610, 1920, 700), top, 700, 200);
+            Zoom.Fit(frame.width, frame.height, 1920, 1080, HudBounds.center.x - 960, 540 - HudBounds.center.y, 700, 200);
+            var shift = PreviewAlertOffset ?? new Vector2(Options.AlertOffsetX, Options.AlertOffsetY);
+            AlertAnchor = NativeAlertLayout.Anchor(1920, 1080, HudBounds.x, HudBounds.y, 700, 200, Options.AnchorAlertsToScreen, shift.y);
+            PreviewAlertBounds = !Options.ShowDestroyedItemAlerts ? default : new Rect(
+                NativeAlertLayout.Position(AlertAnchor.X, shift.x, 1920, 300),
+                NativeAlertLayout.Position(AlertAnchor.Y, shift.y, 1080, 37), 300, 37);
         }
         internal void Dispose() => Disposed = true;
     }
@@ -197,6 +243,7 @@ namespace OverlayHUD
         private ConfigEntry<bool> showDetectionBar, hideInPauseMenu;
         private readonly object oldHudSettings = null;
         private bool gameplayActive = true;
+        private static bool IsLocalGameplayReady() => true;
         private void RefreshCosmeticBoxes(float time) { }
         private void MoveConfigEntry(object old, params string[] keys) => throw new NotSupportedException();
         private static void Destroy(Transform t) => t.SetActive(false);

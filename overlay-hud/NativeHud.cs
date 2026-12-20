@@ -15,6 +15,7 @@ namespace OverlayHUD
         private int columns;
         private bool horizontal;
         private NativeHudOptions options;
+        private NativeHudLanguage.HeaderText headerText;
         private float layoutWidth;
         private CanvasScaler scaler;
         private float requestedScale = 1, offsetX, offsetY = 50;
@@ -24,6 +25,8 @@ namespace OverlayHUD
         private RectTransform panel;
         private RectTransform previewViewport;
         private NativePreviewZoom previewZoom;
+        internal Rect HudBounds { get; private set; }
+        internal Vector2? PreviewHudPosition;
         private NativeFontAtlas teko, roboto, robotoBold, robotoRegular;
         private CanvasGroup visibilityGroup;
         private float visibilityAlpha;
@@ -66,7 +69,6 @@ namespace OverlayHUD
                 visibilityGroup.interactable = false;
                 CreateHeader();
                 alertLayer = StretchStyleRect("Alerts", panel);
-                CreateTooltips();
                 root.SetActive(false);
             }
             catch { Dispose(); throw; }
@@ -107,9 +109,12 @@ namespace OverlayHUD
         internal void Configure(NativeHudOptions settings)
         {
             if (ReferenceEquals(options, settings)) return;
+            if (headerText == null || options.Language != settings.Language)
+                headerText = new NativeHudLanguage.HeaderText(settings.Language);
             options = settings;
             if (options.GameStyle && robotoRegular == null) robotoRegular = LoadFont("roboto-regular");
             foreach (var row in alertRows) row.LaidOut = null;
+            lastPositionedSequence = 0;
             nextRefresh = 0;
             requestedScale = options.Scale;
             offsetX = options.OffsetX;
@@ -128,6 +133,7 @@ namespace OverlayHUD
         internal void SetPreviewViewport(RectTransform viewport, NativePreviewZoom zoom)
         {
             if (viewport == previewViewport) return;
+            lastPositionedSequence = 0;
             previewViewport = viewport;
             previewZoom = zoom;
             var parent = viewport ? viewport : root.transform;
@@ -143,24 +149,26 @@ namespace OverlayHUD
             scaler.referenceResolution = new Vector2(1920 / scale, 1080 / scale);
             float viewportHeight = 1080 / scale;
             float viewportWidth = viewportHeight * HudViewportAspect;
-            float edgeOffset = Mathf.Max(0, (viewportWidth - layoutWidth) / 2 - 20);
-            float anchorOffset = options.Alignment == "Left" ? -edgeOffset : options.Alignment == "Right" ? edgeOffset : 0;
-            panel.anchoredPosition = new Vector2(
-                NativeHudLayout.ClampX(anchorOffset + offsetX, viewportWidth, layoutWidth),
-                -NativeHudLayout.ClampY(offsetY, viewportHeight, panel.sizeDelta.y, options.AnchorToBottom)
-                    + (options.AnchorToBottom ? 18 : -18) * (1 - visibilityAlpha));
+            // Unoccupied grid columns must not prevent a short row from reaching the screen edge.
+            int occupied = Math.Min(tiles.Count, horizontal ? stripColumns : columns);
+            float width = Math.Max(headerPanel.sizeDelta.x, occupied * (options.MonsterSize + 10) - 10);
+            float height = panel.sizeDelta.y;
+            float gap = (layoutWidth - 20 - width) / 2;
+            float alignmentShift = options.Alignment == "Left" ? -gap : options.Alignment == "Right" ? gap : 0;
+            float center = (viewportWidth - width) / 2;
+            float left = PreviewHudPosition?.x ?? NativeHudLayout.HorizontalOrigin(options.Alignment, viewportWidth, width) + offsetX;
+            float centerX = NativeHudLayout.ClampX(left - center, viewportWidth, width);
+            float top = PreviewHudPosition?.y ?? NativeHudLayout.ClampY(offsetY, viewportHeight, height,
+                options.AnchorToBottom, options.CenterVertically);
+            if (!previewViewport) top += (options.AnchorToBottom ? -18 : 18) * (1 - visibilityAlpha);
+            HudBounds = new Rect(center + centerX, top, width, height);
+            panel.anchoredPosition = new Vector2(centerX - alignmentShift, -top);
             if (previewViewport)
             {
                 var frame = ((RectTransform)previewViewport.parent).rect;
-                // In a wide grid, layoutWidth includes unused columns. Focus on the
-                // actual header and tiles, not the empty part of the row.
-                int occupied = Math.Min(tiles.Count, horizontal ? stripColumns : columns);
-                float width = Math.Max(headerPanel.sizeDelta.x, occupied * (options.MonsterSize + 10) - 10);
-                float gap = (layoutWidth - 20 - width) / 2;
-                float centerX = panel.anchoredPosition.x + (options.Alignment == "Left" ? -gap : options.Alignment == "Right" ? gap : 0);
-                float centerY = panel.anchoredPosition.y + (viewportHeight - panel.sizeDelta.y) / 2;
+                float centerY = (viewportHeight - height) / 2 - top;
                 previewZoom.Fit(frame.width, frame.height, viewportWidth, viewportHeight,
-                    centerX, centerY, width, panel.sizeDelta.y);
+                    centerX, centerY, width, height);
                 previewViewport.sizeDelta = new Vector2(viewportWidth, viewportHeight);
                 previewViewport.localScale = Vector3.one * previewZoom.Scale;
                 previewViewport.anchoredPosition = new Vector2(previewZoom.X, previewZoom.Y);
@@ -176,7 +184,6 @@ namespace OverlayHUD
             // Game UI suppression and the user's master switch must be immediate.
             if (suppressed || state.Hidden || !options.Enabled)
             {
-                HideTooltips();
                 root.SetActive(false);
                 visibilityAlpha = 0;
                 nextRefresh = 0;
@@ -187,7 +194,6 @@ namespace OverlayHUD
                 : state.Visible ? 1 : 0;
             if (!state.Visible && visibilityAlpha <= 0)
             {
-                HideTooltips();
                 root.SetActive(false);
                 return;
             }
@@ -246,7 +252,6 @@ namespace OverlayHUD
             FitToScreen();
             PositionAlerts(now);
             AnimateLoss(now);
-            if (state.Visible && !previewViewport) UpdateTooltips(); else HideTooltips();
         }
 
         private Texture2D Icon(string name)
@@ -388,6 +393,13 @@ namespace OverlayHUD
         public NativeGlyph[] glyphs { get; set; }
         [JsonIgnore] internal Texture2D Texture;
         [JsonIgnore] internal Dictionary<int, NativeGlyph> Index;
+
+        internal bool Covers(string text)
+        {
+            foreach (char c in text)
+                if (!Index.ContainsKey(c)) return false;
+            return true;
+        }
     }
 
     // One UI mesh per label, with embedded glyphs rather than OS font fallback.

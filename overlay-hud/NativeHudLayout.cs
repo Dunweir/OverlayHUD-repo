@@ -9,6 +9,8 @@ namespace OverlayHUD
         internal const float ColumnPitch = 80;
         internal const float RowPitch = 102;
         internal const float BorderWidth = 3.28125f;
+        internal const float SafeMargin = 20;
+        internal enum Guide { None, Start, Center, End }
 
         internal static float ContainScale(float width, float height, float boxSize) =>
             Math.Min(boxSize / Math.Max(1, width), boxSize / Math.Max(1, height));
@@ -67,17 +69,46 @@ namespace OverlayHUD
         {
             float availableWidth = 1080f * Math.Max(1, screenWidth) / Math.Max(1, screenHeight);
             return Math.Max(.01f, Math.Min(requested,
-                Math.Min(availableWidth / (width + 40), 1080f / (height + 40))));
+                Math.Min(availableWidth / (width + 2 * SafeMargin), 1080f / (height + 2 * SafeMargin))));
+        }
+
+        internal static float HorizontalOrigin(string alignment, float viewport, float width)
+        {
+            float center = (viewport - width) / 2;
+            return alignment == "Left" ? SafeMargin : alignment == "Right" ? 2 * center - SafeMargin : center;
         }
 
         internal static float ClampX(float offset, float viewportWidth, float panelWidth)
         {
-            float limit = Math.Max(0, (viewportWidth - panelWidth) / 2 - 20);
+            float limit = Math.Max(0, (viewportWidth - panelWidth) / 2 - SafeMargin);
             return Math.Max(-limit, Math.Min(offset, limit));
         }
 
-        internal static float ClampY(float offset, float viewportHeight, float panelHeight, bool fromBottom = false) =>
-            Math.Max(20, Math.Min(fromBottom ? viewportHeight - panelHeight - offset : offset,
-                viewportHeight - panelHeight - 20));
+        internal static float ClampY(float offset, float viewportHeight, float panelHeight, bool fromBottom = false,
+            bool centered = false)
+        {
+            float space = viewportHeight - panelHeight;
+            float top = centered ? space / 2 + offset : fromBottom ? space - offset : offset;
+            return Math.Max(SafeMargin, Math.Min(top, space - SafeMargin));
+        }
+
+        // All drag distances are measured from the initial press. Snapped positions never feed
+        // back into the next sample, so slow movements can leave a guide.
+        internal static (float Position, Guide Guide) Snap(float position, float viewport, float size, float radius)
+        {
+            float center = (viewport - size) / 2;
+            float start = Math.Min(SafeMargin, center);
+            float end = 2 * center - start;
+            position = Math.Max(start, Math.Min(end, position));
+            if (radius > 0)
+            {
+                float distance = Math.Abs(position - center);
+                if (distance <= radius && distance <= Math.Min(position - start, end - position))
+                    return (center, Guide.Center);
+                if (position - start <= radius) return (start, Guide.Start);
+                if (end - position <= radius) return (end, Guide.End);
+            }
+            return (position, Guide.None);
+        }
     }
 }

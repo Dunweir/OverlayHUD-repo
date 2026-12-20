@@ -20,6 +20,7 @@
     <Compile Remove="stubs\**\*.cs" />
     <Compile Remove="BundledAppStorage.cs" Condition="'$(NativeOnly)' == 'true'" />
     <EmbeddedResource Include="NativeAssets\*" LogicalName="OverlayHUD.NativeAssets.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Languages\*.json" WithCulture="false" LogicalName="OverlayHUD.Languages.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\assets\fonts\*-OFL.txt" />
   </ItemGroup>
 

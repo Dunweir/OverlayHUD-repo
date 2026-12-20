@@ -25,10 +25,11 @@ namespace OverlayHUD
         }
         private readonly List<AlertRow> alertRows = new List<AlertRow>();
         private RectTransform alertLayer;
-        private Vector2 alertAnchor;
-        private bool alertBelow;
+        internal (float X, float Y, bool Below) AlertAnchor { get; private set; }
         private long lastPositionedSequence;
         private const float AlertLetterDelay = .075f;
+        internal Vector2? PreviewAlertOffset;
+        internal Rect PreviewAlertBounds { get; private set; }
 
         private AlertRow CreateAlertRow()
         {
@@ -65,6 +66,7 @@ namespace OverlayHUD
 
         private void PositionAlerts(float now)
         {
+            PreviewAlertBounds = default;
             var active = alertLifetime.Active;
             if (active.Count == 0) return;
             if (alertLayer.GetSiblingIndex() != panel.childCount - 1) alertLayer.SetAsLastSibling();
@@ -75,20 +77,20 @@ namespace OverlayHUD
                 - (1 - panel.pivot.y) * panel.rect.height;
             const float gap = NativeAlertLayout.Slide + 2;
             const float pitch = NativeAlertLayout.Height + gap;
-            int capacity = Mathf.Max(1, Mathf.FloorToInt((viewportHeight + gap) / pitch));
+            const float margin = NativeHudLayout.SafeMargin;
+            int capacity = Mathf.Max(1, Mathf.FloorToInt((viewportHeight - 2 * margin + gap) / pitch));
             int count = Mathf.Min(active.Count, capacity);
-            if (active[0].Event.Sequence > lastPositionedSequence)
-            {
-                var placement = NativeAlertLayout.Place(0, viewportWidth, viewportHeight,
-                    panelLeft, panelTop, panel.rect.width, panel.rect.height, 1);
-                alertAnchor = new Vector2(placement.X / viewportWidth, placement.Y / viewportHeight);
-                alertBelow = placement.Below;
-            }
+            // Hold a burst steady as the roster grows, but follow changes in the editor immediately.
+            var offset = PreviewAlertOffset ?? new Vector2(options.AlertOffsetX, options.AlertOffsetY);
+            if (previewViewport || active[0].Event.Sequence > lastPositionedSequence)
+                AlertAnchor = NativeAlertLayout.Anchor(viewportWidth, viewportHeight, HudBounds.x, HudBounds.y,
+                    HudBounds.width, HudBounds.height, options.AnchorAlertsToScreen, offset.y);
             lastPositionedSequence = active[active.Count - 1].Event.Sequence;
             float height = Mathf.Min(NativeAlertLayout.Height, viewportHeight);
             float stackHeight = height + (count - 1) * pitch;
-            float top = alertAnchor.y * viewportHeight - (alertBelow ? 0 : stackHeight - height);
-            top = Mathf.Clamp(top, 0, viewportHeight - stackHeight);
+            float top = NativeAlertLayout.Position(AlertAnchor.Y, offset.y, viewportHeight, height);
+            if (!AlertAnchor.Below) top -= stackHeight - height;
+            top = Mathf.Clamp(top, margin, viewportHeight - stackHeight - margin);
             while (alertRows.Count < count) alertRows.Add(CreateAlertRow());
             for (int i = 0; i < alertRows.Count; i++)
             {
@@ -96,21 +98,24 @@ namespace OverlayHUD
                 row.Panel.gameObject.SetActive(i < count);
                 if (i >= count) continue;
                 var entry = active[active.Count - count + i];
-                float age = (float)(now - entry.ShownAt);
+                // The small preview needs a stable, fully readable drag target.
+                float age = previewViewport ? (float)NativeAlertLifetime.ShowDuration / 2 : (float)(now - entry.ShownAt);
                 row.Group.alpha = NativeAlertLayout.Opacity(age, options.Animations);
                 RenderAlert(row, entry.Event, age, viewportWidth);
                 float width = row.Line.Width;
                 bool gameMotion = options.GameStyle && options.Animations;
-                float scale = gameMotion ? Mathf.Min(1 + GameSpring(age, .1f, 2.5f, .2f), viewportWidth / Mathf.Max(1, width)) : 1;
+                float scale = gameMotion ? Mathf.Min(1 + GameSpring(age, .1f, 2.5f, .2f),
+                    NativeAlertLayout.AvailableWidth(viewportWidth) / Mathf.Max(1, width)) : 1;
                 row.Panel.localScale = Vector3.one * scale;
-                float x = Mathf.Clamp(alertAnchor.x * viewportWidth - width * scale / 2, 0, viewportWidth - width * scale);
-                float slide = (alertBelow ? -1 : 1) * NativeAlertLayout.Slide * (1 - row.Group.alpha);
+                float x = NativeAlertLayout.Position(AlertAnchor.X, offset.x, viewportWidth, width * scale);
+                float slide = (AlertAnchor.Below ? -1 : 1) * NativeAlertLayout.Slide * (1 - row.Group.alpha);
                 if (gameMotion)
                 {
                     float exit = (age - (float)NativeAlertLifetime.ShowDuration + .25f) * 4;
                     slide = age < .3f ? -GameTextEnterY(age, height) : -GameTextExitY(exit, height);
                 }
-                float y = Mathf.Clamp(top + i * pitch + slide, 0, viewportHeight - height * scale);
+                float y = Mathf.Clamp(top + i * pitch + slide, margin, viewportHeight - height * scale - margin);
+                if (previewViewport) PreviewAlertBounds = new Rect(x, y, width, height);
                 row.Panel.anchoredPosition = new Vector2(x - panelLeft, panelTop - y);
                 row.Panel.sizeDelta = new Vector2(width, height);
             }
@@ -131,12 +136,15 @@ namespace OverlayHUD
                 row.FontSource = source;
                 row.Player.color = row.Item.color = options.GameStyle ? GameLossColor : HeaderColor(255, 154, 154);
                 row.Action.color = options.GameStyle ? Color.white : HeaderColor(247, 251, 255, .72f);
-                StyleText(row.Player, "", ref row.GamePlayer, teko, useScanlines: false, compactBold: true, alert: true);
-                row.Line = NativeAlertLayout.BuildLine(current.Player, options.Translate("разрушил", "destroyed"), current.Item,
-                    NativeAlertLayout.AvailableWidth(viewportWidth), value => MeasureAlertText(row, value), hasReaction ? 36 : 0);
-                SetAlertText(row.Player, ref row.GamePlayer, row.Line.Player, row.Line.PlayerX, row.Line.PlayerWidth);
-                SetAlertText(row.Action, ref row.GameAction, row.Line.Action, row.Line.ActionX, row.Line.ActionWidth);
-                SetAlertText(row.Item, ref row.GameItem, row.Line.Item, row.Line.ItemX, row.Line.ItemWidth);
+                string action = options.Translate("Destroyed");
+                bool useTmp = !teko.Covers(current.Player) || !teko.Covers(action) || !teko.Covers(current.Item);
+                StyleText(row.Player, "", ref row.GamePlayer, teko, useScanlines: false, compactBold: true, alert: true, forceTmp: useTmp);
+                row.Line = NativeAlertLayout.BuildLine(current.Player, action, current.Item,
+                    NativeAlertLayout.AvailableWidth(viewportWidth), value => MeasureAlertText(row, value), hasReaction ? 36 : 0,
+                    options.Language);
+                SetAlertText(row.Player, ref row.GamePlayer, row.Line.Player, row.Line.PlayerX, row.Line.PlayerWidth, useTmp);
+                SetAlertText(row.Action, ref row.GameAction, row.Line.Action, row.Line.ActionX, row.Line.ActionWidth, useTmp);
+                SetAlertText(row.Item, ref row.GameItem, row.Line.Item, row.Line.ItemX, row.Line.ItemWidth, useTmp);
             }
             int length = row.Line.Player.Length + row.Line.Action.Length + row.Line.Item.Length + 3;
             // Keep long names readable within the existing six-second notification.
@@ -145,15 +153,14 @@ namespace OverlayHUD
                 ? Mathf.Max(0, Mathf.FloorToInt(age / delay)) : int.MaxValue;
             RevealAlertText(row.Player, row.GamePlayer, row.Line.Player, letters);
             letters -= row.Line.Player.Length + 1;
-            RevealAlertText(row.Action, row.GameAction, row.Line.Action, letters);
-            letters -= row.Line.Action.Length + 1;
-            RevealAlertText(row.Item, row.GameItem, row.Line.Item, letters);
-            row.Reaction.enabled = hasReaction && letters > row.Line.Item.Length;
+            RevealAlertText(row.Action, row.GameAction, row.Line.Action, letters - (row.Line.ActionLast ? row.Line.Item.Length + 1 : 0));
+            RevealAlertText(row.Item, row.GameItem, row.Line.Item, letters - (row.Line.ActionLast ? 0 : row.Line.Action.Length + 1));
+            row.Reaction.enabled = hasReaction && letters > row.Line.Action.Length + row.Line.Item.Length + 1;
             if (row.Reaction.enabled)
             {
                 row.Reaction.texture = taxmanEmojis.spriteSheet;
                 row.Reaction.uvRect = reaction;
-                SetHeaderRect(row.Reaction.rectTransform, row.Line.ItemX + row.Line.ItemWidth + 4,
+                SetHeaderRect(row.Reaction.rectTransform, row.Line.Width - NativeAlertLayout.PaddingX - 32,
                     NativeAlertLayout.PaddingTop - 3, 32, 32);
             }
             row.Backing.enabled = !options.GameStyle;
@@ -177,7 +184,7 @@ namespace OverlayHUD
 
         private float MeasureAlertText(AlertRow row, string value)
         {
-            if (!GameHeaderReady) return row.Player.Measure(value);
+            if (row.Player.enabled) return row.Player.Measure(value);
             return Mathf.Ceil(row.GamePlayer.GetPreferredValues(value).x) + 3;
         }
 
@@ -189,12 +196,12 @@ namespace OverlayHUD
             return label;
         }
 
-        private void SetAlertText(NativeBitmapText label, ref TextMeshProUGUI gameText, string value, float x, float width)
+        private void SetAlertText(NativeBitmapText label, ref TextMeshProUGUI gameText, string value, float x, float width, bool useTmp)
         {
             label.rectTransform.anchoredPosition = new Vector2(x, -NativeAlertLayout.PaddingTop);
             label.rectTransform.sizeDelta = new Vector2(width, NativeAlertLayout.FontSize);
             label.Value = value;
-            StyleText(label, value, ref gameText, teko, useScanlines: false, compactBold: true, alert: true);
+            StyleText(label, value, ref gameText, teko, useScanlines: false, compactBold: true, alert: true, forceTmp: useTmp);
             if (label.enabled || gameText == null) return;
             // All three spans share a baseline, including glyphs in dynamic fallback atlases.
             gameText.alignment = TextAlignmentOptions.Baseline;

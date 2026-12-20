@@ -14,7 +14,8 @@ internal static class PresetTests
         internal readonly ConfigFile Config;
         internal readonly ConfigEntry<string> Preset, Save, Language, Key, Style, Alignment;
         internal readonly ConfigEntry<bool> Pause, Detection, Logging, Timestamps, Enabled, Bottom, Upgrades;
-        internal readonly ConfigEntry<float> Size, Scale;
+        internal readonly ConfigEntry<bool> Alerts, ScreenAnchor, Centered;
+        internal readonly ConfigEntry<float> Size, Scale, AlertX, AlertY;
         internal readonly NativePresetManager Manager;
         internal readonly List<string> Warnings = new();
         private readonly Dictionary<string, ConfigEntry<bool>> visibility = new();
@@ -37,6 +38,7 @@ internal static class PresetTests
             Timestamps = Config.Bind("General", "SaveTimestamps", false, "");
             Alignment = Config.Bind("Layout", "Alignment", "Center", "");
             Bottom = Config.Bind("Layout", "AnchorToBottom", false, "");
+            Centered = Config.Bind("Layout", "CenterVertically", false, "");
             Size = Config.Bind("Layout", "MonsterSize", 70f, "");
             Scale = Config.Bind("Layout", "Scale", 1f, "");
             void BindVisible(string section, params string[] keys)
@@ -46,7 +48,11 @@ internal static class PresetTests
             BindVisible("Detection", "ShowDetectionBar");
             BindVisible("Information", "ShowLevel", "ShowTimer", "ShowUpgrades", "ShowLostValue", "ShowMapValue", "ShowCosmeticBoxes");
             BindVisible("Monsters", "ShowMonsters", "ShowHealth", "ShowStrength", "ShowMonsterCounts", "ShowRespawnTimer", "ShowRespawnIndicator");
-            BindVisible("Effects", "ShowDamageNumbers", "ShowDamageFlash", "ShowProximityWaves", "ShowDestroyedItemAlerts");
+            BindVisible("Effects", "ShowDamageNumbers", "ShowDamageFlash", "ShowProximityWaves");
+            Alerts = visibility["ShowDestroyedItemAlerts"] = Config.Bind("Effects", "ShowDestroyedItemAlerts", false, "");
+            ScreenAnchor = Config.Bind("Effects", "AnchorAlertsToScreen", false, "");
+            AlertX = Config.Bind("Effects", "AlertOffsetX", 0f, "");
+            AlertY = Config.Bind("Effects", "AlertOffsetY", 0f, "");
             Upgrades = visibility["ShowUpgrades"];
             Manager = new NativePresetManager(Config, Preset, Save, Warnings.Add);
             Manager.ApplyPending();
@@ -79,13 +85,19 @@ internal static class PresetTests
             typeof(Paths).GetProperty("BepInExConfigPath")!.SetValue(null, Path.Combine(folder, "BepInEx.cfg"));
             string freshPath = Path.Combine(Directory.CreateDirectory(Path.Combine(folder, "fresh")).FullName, "OverlayHUD.cfg");
             var fresh = new Profile(freshPath);
-            Check(fresh.Preset.Value == "Default" && fresh.Warnings.Count == 0, "Fresh installation did not start at Default");
+            Check(fresh.Preset.Value == "Default" && !fresh.Alerts.Value && fresh.Warnings.Count == 0,
+                "Fresh installation did not start at Default with alerts off");
             Check(!fresh.Manager.HasSlot("Custom1") && !fresh.Manager.HasSlot("Original"), "Empty slot appeared occupied");
             fresh.Pause.Value = false;
             fresh.Preset.Value = "Custom1";
             fresh.Manager.ApplyPending();
             Check(fresh.Preset.Value == "Custom1" && fresh.Size.Value == 70 && !fresh.Pause.Value, "Empty slot failed");
             fresh.Size.Value = 90;
+            fresh.Centered.Value = true;
+            fresh.Alerts.Value = true;
+            fresh.ScreenAnchor.Value = true;
+            fresh.AlertX.Value = -.15f;
+            fresh.AlertY.Value = .25f;
             fresh.Save.Value = "Custom1";
             fresh.Manager.ApplyPending();
             fresh.Preset.Value = "Only Level";
@@ -95,9 +107,13 @@ internal static class PresetTests
                 !fresh.Manager.HasSlot("Custom2"), "Editor slot availability did not survive restart");
             Check(fresh.Preset.Value == "Only Level" && fresh.Scale.Value == 1.15f, "Only Level did not survive restart");
             fresh.CheckVisible("ShowLevel", "ShowTimer");
+            Check(!fresh.Centered.Value && !fresh.ScreenAnchor.Value && fresh.AlertX.Value == 0 && fresh.AlertY.Value == 0,
+                "Built-in retained custom alert positioning");
             fresh.Preset.Value = "Custom1";
             fresh.Manager.ApplyPending();
             Check(fresh.Size.Value == 90 && !fresh.Pause.Value && fresh.Warnings.Count == 0, "Slot overwrite failed");
+            Check(fresh.Centered.Value && fresh.Alerts.Value && fresh.ScreenAnchor.Value && fresh.AlertX.Value == -.15f && fresh.AlertY.Value == .25f,
+                "Saved slot lost alert preferences on restart");
             File.WriteAllText(freshPath, File.ReadAllText(freshPath).Replace("Preset = Custom1", "Preset = Compact"));
             string oldStorage = Path.Combine(folder, "fresh", "OverlayHUD", "presets.json");
             File.WriteAllText(oldStorage, File.ReadAllText(oldStorage).Replace("\"Selected\": \"Custom1\"", "\"Selected\": \"Compact\""));
@@ -135,15 +151,26 @@ internal static class PresetTests
             p.Select("Fair");
             p.CheckVisible("ShowLevel", "ShowTimer", "ShowLostValue", "ShowUpgrades", "ShowMonsters", "ShowMonsterCounts");
             p.Select("Default");
-            Check(p.Upgrades.Value && p.Size.Value == 70 && p.Pause.Value && p.Scale.Value == 1 &&
+            Check(!p.Alerts.Value && p.Upgrades.Value && p.Size.Value == 70 && p.Pause.Value && p.Scale.Value == 1 &&
                 (bool)p.Config["Detection", "ShowDetectionBar"].BoxedValue, "Default failed");
+            var oldDefault = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(storage));
+            oldDefault["Version"] = 2;
+            File.WriteAllText(storage, oldDefault.ToString());
+            File.WriteAllText(path, File.ReadAllText(path).Replace("ShowDestroyedItemAlerts = false", "ShowDestroyedItemAlerts = true"));
+            p = new Profile(path);
+            Check(p.Preset.Value == "Default" && !p.Alerts.Value, "Old Default did not migrate to alerts off");
+            File.WriteAllText(path, File.ReadAllText(path).Replace("ShowDestroyedItemAlerts = false", "ShowDestroyedItemAlerts = true"));
+            p = new Profile(path);
+            Check(p.Preset.Value == "Custom" && p.Alerts.Value, "Migration overrode a subsequent manual alert edit");
+            p.Select("Default");
             var baseline = p.Config.ToDictionary(pair => pair.Key, pair => pair.Value.GetSerializedValue());
             p.Select("Legacy");
-            Check(p.Style.Value == "Classic", "Legacy did not select Classic");
+            Check(p.Style.Value == "Classic" && !p.Alerts.Value, "Legacy did not select Classic with alerts off");
             var oldLegacy = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(storage));
             oldLegacy["Version"] = 1;
             File.WriteAllText(storage, oldLegacy.ToString());
-            File.WriteAllText(path, File.ReadAllText(path).Replace("Style = Classic", "Style = Game"));
+            File.WriteAllText(path, File.ReadAllText(path).Replace("Style = Classic", "Style = Game")
+                .Replace("ShowDestroyedItemAlerts = false", "ShowDestroyedItemAlerts = true"));
             p = new Profile(path);
             Check(p.Preset.Value == "Legacy" && p.Style.Value == "Classic" && (bool)p.Config["Appearance", "LegacyIcons"].BoxedValue
                 && !(bool)p.Config["Appearance", "UseGameUIEffects"].BoxedValue, "Legacy flags did not survive restart");
